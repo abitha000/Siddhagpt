@@ -2,6 +2,18 @@
 
 A mobile-first, Tamil-first conversational learning assistant for BSMS students. Students ask naturally; SiddhaGPT infers whether they want a classical Siddha explanation, a modern medical perspective, or an integrated comparison. There are no visible subject categories or mode selectors.
 
+## Ownership and access policy
+
+**The owner controls every project resource.** GitHub repository, cloud accounts, API keys, database, storage, domain, deployments, billing, backups, and source corpus must be created inside accounts owned by the project owner. The developer/AI does not create or retain a separate private database, cloud account, API key, storage bucket, or hidden service for this project.
+
+- The owner has administrator access and can independently sign in, inspect, export, back up, rotate credentials, change plans, and delete every resource.
+- No production resource is provisioned in an AI/developer-owned account.
+- No hidden database or undocumented third-party service is allowed.
+- Any external service must be documented with purpose, owner account, data stored, access method, cost/limits, export path, and deletion procedure.
+- The owner approves creation of each external cloud resource and any paid billing. Free-tier usage is the default.
+- Local development containers are optional and run on the owner's own machine; they are not a hosted database or a production dependency.
+- If the owner cannot access or export a resource directly, it must not become a production dependency.
+
 ## Product principles
 
 - **Conversation first:** a clean phone-first chat interface, not a subject dashboard.
@@ -23,14 +35,14 @@ Free tiers are for development, corpus processing experiments, and a controlled 
 
 - `apps/web` — Next.js mobile-first chat UI and API proxy
 - `services/api` — FastAPI API and configurable OpenAI-compatible model adapter
-- `infra` — local PostgreSQL + pgvector development services
+- `infra` — optional local PostgreSQL + pgvector development setup
 - `docs` — product scope and technical architecture
 
 ## Requirements
 
 - Node.js 20+
 - Python 3.11+
-- Docker Compose (for PostgreSQL)
+- Docker Compose only if choosing local PostgreSQL development
 
 ## Run the web app
 
@@ -66,22 +78,9 @@ MODEL_TIMEOUT_SECONDS=60
 
 Check current model availability and quotas in Google AI Studio before selecting `MODEL_NAME`; free-tier model access and rate limits can change. Never commit the key or expose it in browser code.
 
-## Run PostgreSQL + pgvector
+## Database ownership
 
-From the repository root:
-
-```bash
-docker compose -f infra/docker-compose.yml up -d
-```
-
-The database container is a local development dependency at this stage. It does not yet provide hosted production database availability.
-
-## Run API tests
-
-```bash
-cd services/api
-pytest
-```
+No hosted database has been created for SiddhaGPT. The checked-in Docker Compose file is an optional local development environment only. Before creating a hosted database, the owner will choose and create the project in their own account, retain the owner/admin role, and provide access through a scoped credential or connected integration. The database schema and migrations will be committed to this repository so the owner can inspect and reproduce them. The owner can export the database and revoke application access at any time.
 
 ## Cost-control rules
 
