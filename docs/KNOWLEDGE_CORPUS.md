@@ -8,7 +8,7 @@ This schema is designed for a database owned and administered by the SiddhaGPT p
 - `knowledge_source_versions`: immutable file/version identity and ingestion state.
 - `knowledge_pages`: page-level extracted/OCR/final text and human review status.
 - `knowledge_chunks`: retrieval passages linked back to source version and page.
-- `knowledge_embeddings`: versioned 3072-dimensional vectors; changing models creates a new embedding version.
+- `knowledge_embeddings`: versioned 3072-dimensional half-precision vectors; changing models creates a new embedding version.
 - `ingestion_jobs`: resumable pipeline stage, progress cursor and error state.
 
 ## Data integrity rules
@@ -33,4 +33,4 @@ The migration enables PostgreSQL extensions `vector` and `pgcrypto`. The owner s
 
 ## Embedding compatibility
 
-Migration 0001 uses `VECTOR(3072)` to match the initial Gemini embedding evaluation direction. If a different embedding model or dimension is selected, create a new migration and preserve model/version metadata; do not silently alter existing vectors.
+Migration 0001 uses `HALFVEC(3072)` to match the initial Gemini embedding evaluation direction. If a different embedding model or dimension is selected, create a new migration and preserve model/version metadata; do not silently alter existing vectors.
