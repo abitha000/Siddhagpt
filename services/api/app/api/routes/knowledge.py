@@ -1,10 +1,12 @@
 import psycopg
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.admin_auth import require_admin
 
 from app.db import fetch_one
 from app.schemas.knowledge import SourceRegistration, SourceRegistrationResult
 
-router = APIRouter(prefix="/knowledge", tags=["knowledge"])
+router = APIRouter(prefix="/knowledge", tags=["knowledge"], dependencies=[Depends(require_admin)])
 
 
 @router.post(
