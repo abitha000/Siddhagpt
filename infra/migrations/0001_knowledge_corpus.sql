@@ -2,7 +2,8 @@
 -- Apply only to a PostgreSQL database owned by the project owner.
 -- Embedding dimension is fixed at 3072 for this initial schema version.
 
-CREATE EXTENSION IF NOT EXISTS vector;
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS knowledge_sources (
@@ -83,6 +84,8 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_pages_review
     ON knowledge_pages(review_status, source_version_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source
     ON knowledge_chunks(source_version_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_page_id
+    ON knowledge_chunks(page_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_tsv
     ON knowledge_chunks USING GIN(content_tsv);
 
@@ -93,13 +96,13 @@ CREATE TABLE IF NOT EXISTS knowledge_embeddings (
     embedding_model TEXT NOT NULL,
     embedding_version TEXT NOT NULL,
     dimensions INTEGER NOT NULL DEFAULT 3072 CHECK (dimensions = 3072),
-    embedding HALFVEC(3072) NOT NULL,
+    embedding extensions.halfvec(3072) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(chunk_id, embedding_model, embedding_version)
 );
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_embeddings_vector
-    ON knowledge_embeddings USING hnsw (embedding halfvec_cosine_ops);
+    ON knowledge_embeddings USING hnsw (embedding extensions.halfvec_cosine_ops);
 
 CREATE TABLE IF NOT EXISTS ingestion_jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -119,6 +122,16 @@ CREATE TABLE IF NOT EXISTS ingestion_jobs (
 
 CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_status
     ON ingestion_jobs(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_source_version_id
+    ON ingestion_jobs(source_version_id);
+
+-- Keep the corpus private; backend access must use the owner's server-side database credentials.
+ALTER TABLE knowledge_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE knowledge_source_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE knowledge_pages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE knowledge_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE knowledge_embeddings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ingestion_jobs ENABLE ROW LEVEL SECURITY;
 
 COMMENT ON TABLE knowledge_sources IS 'Bibliographic record and rights metadata for each owner-provided source.';
 COMMENT ON TABLE knowledge_pages IS 'Page-level extraction, OCR and human review provenance.';
