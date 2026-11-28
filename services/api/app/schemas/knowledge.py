@@ -26,4 +26,4 @@ class SourceRegistration(BaseModel):
 class SourceRegistrationResult(BaseModel):
     source_id: str
     ingestion_status: Literal["registered"] = "registered"
-    message: str
+    message: str = "Source registered. File ingestion has not started."
