@@ -1,11 +1,18 @@
 # Technical architecture
 
+## Ownership boundary
+All project resources belong to the owner and must remain accessible from the owner's accounts. This includes GitHub, AI provider, database, object storage, hosting, domain/DNS, backups, monitoring, and billing. No resource may be created under an AI/developer-owned account or kept in a hidden workspace.
+
+Before adopting an external service, document its purpose, owner account, data stored, permissions, limits/costs, export procedure, and deletion procedure. The owner must have administrator access, be able to export all data, rotate/revoke credentials, and terminate the service without developer intervention.
+
+No hosted database has been provisioned. The Docker Compose PostgreSQL/pgvector service is optional local development only. A hosted database must be created in the owner's own account after the owner chooses/authorizes the provider. Schema and migrations will live in this repository; the owner can inspect and reproduce every database change.
+
 ## Initial stack
 - Web: Next.js App Router, React, TypeScript, responsive mobile-first CSS.
 - API: FastAPI + Pydantic.
 - Model adapter: asynchronous OpenAI-compatible chat completions API; server-side credentials only.
 - Initial model provider: Gemini Developer API through its OpenAI-compatible endpoint, using a model currently eligible for the account's free tier.
-- Data foundation: PostgreSQL with pgvector extension.
+- Data foundation: PostgreSQL with pgvector extension; hosted instance owner-controlled, or local container for development.
 - Planned retrieval: source registry → page extraction/OCR → human review → structured passages → chunking → embeddings → hybrid lexical/vector retrieval.
 
 ## Free-tier-first operating model
@@ -48,4 +55,4 @@ The API accepts an OpenAI-compatible base URL, API key, model name, and timeout 
 - Before production, review the model provider's current data-use terms and select a plan suitable for private user content.
 
 ## Current implementation boundary
-The mobile chat UI, request contract, model adapter, health endpoint, and initial API tests are committed. The PostgreSQL/pgvector container is available for local development, but database schema, source ingestion, retrieval, authentication, persistence, streaming, and production operations remain future milestones.
+The mobile chat UI, request contract, model adapter, health endpoint, and initial API tests are committed. The local database container is optional; no hosted database, storage bucket, or cloud resource has been created by the developer. Database schema, source ingestion, retrieval, authentication, persistence, streaming, and production operations remain future milestones.
