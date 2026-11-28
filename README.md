@@ -11,6 +11,14 @@ A mobile-first, Tamil-first conversational learning assistant for BSMS students.
 - **Student-focused:** support conceptual learning, revision, exam answers, and research literacy.
 - **Safety-conscious:** educational support, not individualized diagnosis or prescribing.
 
+## Free-tier-first development policy
+
+Build and validate the complete MVP using free tiers wherever technically and legally practical. Do not enable paid billing, paid hosting, paid model usage, or automatic overages without the owner's explicit approval. Add usage limits, rate limits, request/token caps, storage quotas, and clear error handling from the beginning.
+
+Free tiers are for development, corpus processing experiments, and a controlled pilot—not a promise of unlimited or production-grade availability. Upgrade only when real usage, reliability, privacy, or capacity requires it.
+
+**Gemini free-tier data warning:** Google states that free-tier Gemini API content may be used to improve its products. Do not send student personal data, patient-identifiable information, confidential documents, or private conversations to a free-tier model. Use public/licensed learning material and synthetic test prompts only. Reassess data terms before public production.
+
 ## Repository structure
 
 - `apps/web` — Next.js mobile-first chat UI and API proxy
@@ -44,17 +52,19 @@ cp .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-Configure these values in `services/api/.env` to enable model responses:
+## Gemini free-tier configuration
+
+Create a key in [Google AI Studio](https://aistudio.google.com/api-keys). Keep it in the API server environment only.
 
 ```dotenv
 MODEL_PROVIDER=openai-compatible
-MODEL_BASE_URL=https://api.openai.com/v1
-MODEL_API_KEY=your_server_side_api_key
-MODEL_NAME=your_chat_model
+MODEL_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+MODEL_API_KEY=your_gemini_api_key
+MODEL_NAME=select-a-model-currently-eligible-for-your-free-tier
 MODEL_TIMEOUT_SECONDS=60
 ```
 
-The adapter uses an OpenAI-compatible `/chat/completions` endpoint. Compatible providers can be used by changing `MODEL_BASE_URL`, `MODEL_NAME`, and the key. Keep credentials only in the API environment; never expose them in browser code or commit them.
+Check current model availability and quotas in Google AI Studio before selecting `MODEL_NAME`; free-tier model access and rate limits can change. Never commit the key or expose it in browser code.
 
 ## Run PostgreSQL + pgvector
 
@@ -64,7 +74,7 @@ From the repository root:
 docker compose -f infra/docker-compose.yml up -d
 ```
 
-The database container is a development dependency at this stage. The current chat endpoint does not yet retrieve Siddha textbook passages from it.
+The database container is a local development dependency at this stage. It does not yet provide hosted production database availability.
 
 ## Run API tests
 
@@ -73,9 +83,21 @@ cd services/api
 pytest
 ```
 
+## Cost-control rules
+
+- Keep paid provider billing disabled during the free-tier phase.
+- Enforce per-user and per-IP request limits and bounded conversation history.
+- Limit input/output tokens and reject oversized uploads.
+- Process corpus embeddings in small batches with resumable jobs.
+- Deduplicate source files and embeddings; do not re-embed unchanged pages.
+- Cache deterministic retrieval results where safe.
+- Track API calls, tokens, errors, database size, file storage, and egress.
+- Stop or throttle workloads before provider or hosting quotas are exhausted.
+- Never make a silent paid-tier switch or enable overages.
+
 ## Current implementation boundary
 
-Implemented: mobile-first conversation UI, automatic-perspective request contract, configurable OpenAI-compatible chat adapter, health endpoint, and initial API tests.
+Implemented: mobile-first conversation UI, automatic-perspective request contract, configurable OpenAI-compatible chat adapter, health endpoint, initial API tests, and CI workflow.
 
 Not yet implemented: verified Siddha corpus ingestion, OCR/review pipeline, retrieval and source citations, persistent chat history, authentication, voice, file upload, subscription billing, production deployment, and end-to-end browser testing.
 
