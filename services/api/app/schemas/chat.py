@@ -2,7 +2,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-ChatMode = Literal["siddha", "dual", "modern"]
 MessageRole = Literal["user", "assistant"]
 
 
@@ -13,7 +12,8 @@ class HistoryMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=12000)
-    mode: ChatMode = "siddha"
+    # Perspective is inferred from the question and conversation, never selected in the UI.
+    mode: Literal["auto"] = "auto"
     language: Literal["ta", "en", "ta-en"] = "ta"
     answer_format: Literal["auto", "short", "5-mark", "10-mark", "research"] = "auto"
     history: list[HistoryMessage] = Field(default_factory=list, max_length=20)
@@ -21,6 +21,6 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    mode: ChatMode
+    mode: Literal["siddha", "modern", "integrated"] = "siddha"
     grounded: bool = False
     sources: list[dict[str, str]] = Field(default_factory=list)
