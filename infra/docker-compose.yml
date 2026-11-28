@@ -1,0 +1,21 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: siddhagpt-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: siddhagpt
+      POSTGRES_USER: siddhagpt
+      POSTGRES_PASSWORD: local_dev_only_change_me
+    ports:
+      - "5432:5432"
+    volumes:
+      - siddhagpt_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U siddhagpt -d siddhagpt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  siddhagpt_pgdata:
