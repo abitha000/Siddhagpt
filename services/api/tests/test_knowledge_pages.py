@@ -86,3 +86,57 @@ def test_invalid_ocr_page_number_rejected():
         json={"pages": [{"page_number": 0, "ocr_text": "வர்மம்"}]},
     )
     assert response.status_code == 422
+
+
+def test_review_queue_returns_paginated_pages(monkeypatch):
+    import app.api.routes.knowledge_pages as module
+
+    async def fake_fetch_all(query, params=()):
+        assert "ORDER BY page_number" in query
+        assert "LIMIT %s OFFSET %s" in query
+        assert params == (SOURCE_VERSION, "needs_review", 10, 20)
+        return [(PAGE_ID, 21, "OCR உரை", None, "needs_review", "tesseract-tam-eng", {}, None)]
+
+    monkeypatch.setattr(module, "fetch_all", fake_fetch_all)
+    response = client.get(
+        f"/v1/knowledge/versions/{SOURCE_VERSION}/pages",
+        params={"review_status": "needs_review", "limit": 10, "offset": 20},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["items"][0]["page_number"] == 21
+    assert body["items"][0]["ocr_text"] == "OCR உரை"
+    assert body["items"][0]["review_status"] == "needs_review"
+    assert body["limit"] == 10 and body["offset"] == 20
+
+
+def test_review_queue_rejects_invalid_pagination():
+    response = client.get(
+        f"/v1/knowledge/versions/{SOURCE_VERSION}/pages",
+        params={"limit": 101},
+    )
+    assert response.status_code == 422
+
+
+def test_review_summary_reports_missing_and_unreviewed_pages(monkeypatch):
+    import app.api.routes.knowledge_pages as module
+
+    async def fake_fetch_one(query, params=()):
+        assert "COUNT(p.id) FILTER" in query
+        assert params == (SOURCE_VERSION,)
+        return (222, 200, 180, 15, 2, 3)
+
+    monkeypatch.setattr(module, "fetch_one", fake_fetch_one)
+    response = client.get(f"/v1/knowledge/versions/{SOURCE_VERSION}/review-summary")
+    assert response.status_code == 200
+    assert response.json() == {
+        "expected_pages": 222,
+        "imported_pages": 200,
+        "missing_pages": 22,
+        "needs_review": 180,
+        "verified": 15,
+        "rejected": 2,
+        "pending": 3,
+        "ingestion_complete": False,
+        "human_review_complete": False,
+    }
