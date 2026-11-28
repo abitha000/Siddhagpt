@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 
-client = TestClient(app)
+client = TestClient(app, headers={"x-admin-api-key": "test-secret"})
 
 
 def test_database_health_requires_database_url(monkeypatch):
