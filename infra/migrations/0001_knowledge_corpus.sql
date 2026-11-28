@@ -93,13 +93,13 @@ CREATE TABLE IF NOT EXISTS knowledge_embeddings (
     embedding_model TEXT NOT NULL,
     embedding_version TEXT NOT NULL,
     dimensions INTEGER NOT NULL DEFAULT 3072 CHECK (dimensions = 3072),
-    embedding VECTOR(3072) NOT NULL,
+    embedding HALFVEC(3072) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(chunk_id, embedding_model, embedding_version)
 );
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_embeddings_vector
-    ON knowledge_embeddings USING hnsw (embedding vector_cosine_ops);
+    ON knowledge_embeddings USING hnsw (embedding halfvec_cosine_ops);
 
 CREATE TABLE IF NOT EXISTS ingestion_jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -123,4 +123,4 @@ CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_status
 COMMENT ON TABLE knowledge_sources IS 'Bibliographic record and rights metadata for each owner-provided source.';
 COMMENT ON TABLE knowledge_pages IS 'Page-level extraction, OCR and human review provenance.';
 COMMENT ON TABLE knowledge_chunks IS 'Retrieval passages linked to their source version and page.';
-COMMENT ON TABLE knowledge_embeddings IS 'Versioned 3072-dimensional embeddings; never overwrite across model versions.';
+COMMENT ON TABLE knowledge_embeddings IS 'Versioned 3072-dimensional half-precision embeddings; never overwrite across model versions.';
