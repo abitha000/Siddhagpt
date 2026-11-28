@@ -226,3 +226,42 @@ async def list_knowledge_pages(
         }
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Knowledge database is unavailable.") from exc
+
+
+@router.get("/versions/{version_id}/review-summary")
+async def get_knowledge_review_summary(version_id: UUID):
+    """Summarize OCR ingestion and human-review progress for a textbook version."""
+    try:
+        row = await fetch_one(
+            """
+            SELECT
+                v.page_count,
+                COUNT(p.id) AS imported_pages,
+                COUNT(p.id) FILTER (WHERE p.review_status = 'needs_review') AS needs_review,
+                COUNT(p.id) FILTER (WHERE p.review_status = 'verified') AS verified,
+                COUNT(p.id) FILTER (WHERE p.review_status = 'rejected') AS rejected,
+                COUNT(p.id) FILTER (WHERE p.review_status = 'pending') AS pending
+            FROM knowledge_source_versions v
+            LEFT JOIN knowledge_pages p ON p.source_version_id = v.id
+            WHERE v.id = %s
+            GROUP BY v.id, v.page_count
+            """,
+            (str(version_id),),
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Textbook version not found.")
+        imported = int(row[1])
+        expected = int(row[0])
+        return {
+            "expected_pages": expected,
+            "imported_pages": imported,
+            "missing_pages": max(expected - imported, 0),
+            "needs_review": int(row[2]),
+            "verified": int(row[3]),
+            "rejected": int(row[4]),
+            "pending": int(row[5]),
+            "ingestion_complete": imported == expected,
+            "human_review_complete": imported == expected and int(row[2]) == 0 and int(row[4]) == 0 and int(row[5]) == 0,
+        }
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Knowledge database is unavailable.") from exc
