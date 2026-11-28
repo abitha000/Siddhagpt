@@ -1,3 +1,4 @@
+import psycopg
 from fastapi import APIRouter, HTTPException, status
 
 from app.db import fetch_one
@@ -38,7 +39,7 @@ async def register_knowledge_source(payload: SourceRegistration) -> SourceRegist
         if row is None:
             raise RuntimeError("The database did not return a source identifier.")
         return SourceRegistrationResult(source_id=str(row[0]))
-    except Exception as exc:
+    except (psycopg.Error, RuntimeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Knowledge database is unavailable or its migration has not been applied.",
