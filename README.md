@@ -80,7 +80,7 @@ Check current model availability and quotas in Google AI Studio before selecting
 
 ## Database ownership
 
-No hosted database has been created for SiddhaGPT. The checked-in Docker Compose file is an optional local development environment only. Before creating a hosted database, the owner will choose and create the project in their own account, retain the owner/admin role, and provide access through a scoped credential or connected integration. The database schema and migrations will be committed to this repository so the owner can inspect and reproduce them. The owner can export the database and revoke application access at any time.
+The owner-controlled Supabase project is provisioned in the owner's Iyal organization (Mumbai region). The checked-in Docker Compose file remains an optional local development environment. The owner retains project ownership and can inspect, export, back up, rotate credentials, and revoke access at any time. The database schema and migrations are committed to this repository. The API connects using a server-side DATABASE_URL; never expose the database password or service-role key in browser code.
 
 ## Cost-control rules
 
@@ -96,8 +96,8 @@ No hosted database has been created for SiddhaGPT. The checked-in Docker Compose
 
 ## Current implementation boundary
 
-Implemented: mobile-first conversation UI, automatic-perspective request contract, configurable OpenAI-compatible chat adapter, health endpoint, initial API tests, and CI workflow.
+Implemented: mobile-first conversation UI, automatic-perspective request contract, configurable OpenAI-compatible chat adapter, health endpoint, initial API tests, CI workflow, owner-controlled Supabase corpus schema, page-level OCR/review APIs, and fail-closed admin authentication for corpus operations.
 
-Not yet implemented: verified Siddha corpus ingestion, OCR/review pipeline, retrieval and source citations, persistent chat history, authentication, voice, file upload, subscription billing, production deployment, and end-to-end browser testing.
+Not yet implemented: verified Siddha corpus ingestion into Supabase, retrieval and source citations, student authentication, persistent chat history, voice, file upload, subscription billing, production deployment, and end-to-end browser testing. OCR extraction of the uploaded 222-page Varmam PDF exists as a local review package; its pages are not yet imported or human-verified.
 
 Until a licensed/verified knowledge corpus is ingested and retrieval is connected, model answers are **not textbook-grounded** and the API returns an empty sources list. Do not present them as verified Siddha textbook answers.
