@@ -1,6 +1,5 @@
 from fastapi.testclient import TestClient
 
-from app.db import fetch_one
 from app.main import app
 
 client = TestClient(app)
@@ -15,25 +14,30 @@ def test_database_health_requires_database_url(monkeypatch):
 
 
 def test_database_health_reports_connection(monkeypatch):
+    import app.main as main_module
     from app.core import config
-    from app import db
+
     monkeypatch.setattr(config.settings, "database_url", "postgresql://test")
+
     async def ready():
         return True
-    monkeypatch.setattr(db, "database_is_ready", ready)
+
+    monkeypatch.setattr(main_module, "database_is_ready", ready)
     response = client.get("/health/database")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
 
 
 def test_source_registration_writes_metadata(monkeypatch):
+    import app.api.routes.knowledge as knowledge_module
+
     async def fake_fetch_one(query, params=()):
         assert "INSERT INTO knowledge_sources" in query
         assert params[0] == "Test Siddha text"
         assert params[8] == "unknown"
         return ("00000000-0000-0000-0000-000000000001",)
 
-    monkeypatch.setattr("app.api.routes.knowledge.fetch_one", fake_fetch_one)
+    monkeypatch.setattr(knowledge_module, "fetch_one", fake_fetch_one)
     response = client.post(
         "/v1/knowledge/sources",
         json={"title": "Test Siddha text", "source_type": "textbook"},
@@ -43,7 +47,7 @@ def test_source_registration_writes_metadata(monkeypatch):
     assert response.json()["ingestion_status"] == "registered"
 
 
-def test_source_registration_rejects_invalid_rights(monkeypatch):
+def test_source_registration_rejects_invalid_rights():
     response = client.post(
         "/v1/knowledge/sources",
         json={
