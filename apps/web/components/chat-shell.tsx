@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowUp, Menu, Mic, Paperclip, Plus, Sparkles, UserRound, X } from "lucide-react";
 
 type Message = { id: string; role: "user" | "assistant"; content: string };
@@ -68,10 +69,10 @@ export default function ChatShell() {
         <button className="icon-button" aria-label="Open navigation" onClick={() => setDrawerOpen(true)}>
           <Menu size={22} />
         </button>
-        <a className="brand" href="/" aria-label="SiddhaGPT home">
+        <Link className="brand" href="/" aria-label="SiddhaGPT home">
           <span className="brand-mark"><span /></span>
           <span>Siddha<span className="brand-gold">GPT</span></span>
-        </a>
+        </Link>
         <button className="icon-button profile-button" aria-label="Profile">
           <UserRound size={20} />
         </button>
