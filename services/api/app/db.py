@@ -5,6 +5,7 @@ from psycopg import AsyncConnection
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+_last_database_error = "not_checked"
 
 
 async def fetch_one(query: str, params: tuple = ()) -> tuple | None:
@@ -26,14 +27,18 @@ async def fetch_all(query: str, params: tuple = ()) -> list[tuple]:
 
 
 async def database_is_ready() -> bool:
+    global _last_database_error
     try:
         row = await fetch_one("SELECT 1")
+        _last_database_error = "none" if row == (1,) else "unexpected_query_result"
         return row == (1,)
     except Exception as exc:
-        # Never log DATABASE_URL or credentials. SQLSTATE and exception class are safe diagnostics.
-        logger.error(
-            "Database readiness check failed: %s (SQLSTATE=%s)",
-            type(exc).__name__,
-            getattr(exc, "sqlstate", None),
-        )
+        sqlstate = getattr(exc, "sqlstate", None)
+        _last_database_error = f"{type(exc).__name__};sqlstate={sqlstate or 'none'}"
+        logger.error("Database readiness check failed: %s", _last_database_error)
+        print(f"Database readiness check failed: {_last_database_error}", flush=True)
         return False
+
+
+def database_error_diagnostic() -> str:
+    return _last_database_error
