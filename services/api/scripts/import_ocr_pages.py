@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,7 @@ def request_json(client: httpx.Client, method: str, url: str, **kwargs: Any) -> 
     return response.json()
 
 
-def upload(pdf_path: Path, pages_path: Path, api_url: str, checkpoint_path: Path) -> int:
+def upload(pdf_path: Path, pages_path: Path, api_url: str, checkpoint_path: Path, admin_api_key: str) -> int:
     if not pdf_path.is_file() or not pages_path.is_file():
         raise FileNotFoundError("Both the original PDF and OCR JSON file must exist.")
     payload = json.loads(pages_path.read_text(encoding="utf-8"))
@@ -58,7 +59,7 @@ def upload(pdf_path: Path, pages_path: Path, api_url: str, checkpoint_path: Path
     checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8")) if checkpoint_path.exists() else {}
     file_hash = sha256_file(pdf_path)
 
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(timeout=60.0, headers={"x-admin-api-key": admin_api_key}) as client:
         if checkpoint.get("file_sha256") != file_hash:
             checkpoint = {"file_sha256": file_hash, "last_page_number": 0}
         if not checkpoint.get("source_id"):
@@ -99,11 +100,15 @@ def main() -> int:
     parser.add_argument("--pdf", required=True, type=Path, help="Original PDF; used only to calculate SHA-256.")
     parser.add_argument("--pages-json", required=True, type=Path, help="UTF-8 JSON containing page OCR text.")
     parser.add_argument("--api-url", required=True, help="Your deployed API base URL.")
+    parser.add_argument("--admin-key-env", default="ADMIN_API_KEY", help="Environment variable holding the corpus admin key; never pass the key as a CLI argument.")
     parser.add_argument("--checkpoint", type=Path, help="Checkpoint file; defaults beside the pages JSON.")
     args = parser.parse_args()
     checkpoint = args.checkpoint or args.pages_json.with_suffix(".checkpoint.json")
     try:
-        total = upload(args.pdf, args.pages_json, args.api_url, checkpoint)
+        admin_key = os.environ.get(args.admin_key_env, "")
+        if not admin_key:
+            raise ValueError(f"Set {args.admin_key_env} in the environment; the admin key is never read from a command-line argument.")
+        total = upload(args.pdf, args.pages_json, args.api_url, checkpoint, admin_key)
     except (OSError, KeyError, ValueError, httpx.HTTPError, RuntimeError) as exc:
         print(f"Import stopped safely: {exc}", file=sys.stderr)
         return 1
