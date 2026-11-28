@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 
-client = TestClient(app)
+client = TestClient(app, headers={"x-admin-api-key": "test-secret"})
 SOURCE_VERSION = "00000000-0000-0000-0000-000000000002"
 PAGE_ID = "00000000-0000-0000-0000-000000000003"
 
