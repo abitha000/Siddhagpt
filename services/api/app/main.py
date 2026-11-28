@@ -3,10 +3,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api.routes.chat import router as chat_router
+from app.api.routes.knowledge import router as knowledge_router
+from app.db import database_is_ready
 
 app = FastAPI(
     title="SiddhaGPT API",
-    version="0.1.0",
+    version="0.2.0",
     description="Tamil-first educational chat API for Siddha medicine students.",
 )
 
@@ -19,8 +21,20 @@ app.add_middleware(
 )
 
 app.include_router(chat_router, prefix="/v1")
+app.include_router(knowledge_router, prefix="/v1")
 
 
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "siddhagpt-api"}
+
+
+@app.get("/health/database")
+async def database_health() -> dict[str, str]:
+    if not settings.database_url:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail="DATABASE_URL is not configured.")
+    if not await database_is_ready():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail="Database connection failed.")
+    return {"status": "ok", "database": "connected"}
