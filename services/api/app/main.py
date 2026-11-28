@@ -5,7 +5,7 @@ from app.core.config import settings
 from app.api.routes.chat import router as chat_router
 from app.api.routes.knowledge import router as knowledge_router
 from app.api.routes.knowledge_pages import router as knowledge_pages_router
-from app.db import database_is_ready
+from app.db import database_is_ready, database_error_diagnostic
 
 app = FastAPI(
     title="SiddhaGPT API",
@@ -38,5 +38,5 @@ async def database_health() -> dict[str, str]:
         raise HTTPException(status_code=503, detail="DATABASE_URL is not configured.")
     if not await database_is_ready():
         from fastapi import HTTPException
-        raise HTTPException(status_code=503, detail="Database connection failed.")
+        raise HTTPException(status_code=503, detail=f"Database connection failed: {database_error_diagnostic()}")
     return {"status": "ok", "database": "connected"}
