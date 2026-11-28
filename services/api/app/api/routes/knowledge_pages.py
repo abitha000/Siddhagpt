@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.admin_auth import require_admin
 
-from app.db import fetch_one
+from app.db import fetch_all, fetch_one
 from app.schemas.knowledge import (
     OCRPageBatch,
     OCRPageBatchResult,
@@ -165,5 +165,64 @@ async def review_knowledge_page(
         if row is None:
             raise HTTPException(status_code=404, detail="Knowledge page not found.")
         return PageReviewResult(page_id=str(row[0]), review_status=row[1])
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Knowledge database is unavailable.") from exc
+
+
+@router.get("/versions/{version_id}/pages")
+async def list_knowledge_pages(
+    version_id: UUID,
+    review_status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+):
+    """Return a paginated review queue for one textbook version."""
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit must be 1-100 and offset must be non-negative.")
+    allowed = {"pending", "needs_review", "verified", "rejected"}
+    if review_status is not None and review_status not in allowed:
+        raise HTTPException(status_code=422, detail="Invalid review_status.")
+    try:
+        if review_status:
+            rows = await fetch_all(
+                """
+                SELECT id, page_number, ocr_text, final_text, review_status,
+                       extraction_method, page_metadata, updated_at
+                FROM knowledge_pages
+                WHERE source_version_id = %s AND review_status = %s
+                ORDER BY page_number
+                LIMIT %s OFFSET %s
+                """,
+                (str(version_id), review_status, limit, offset),
+            )
+        else:
+            rows = await fetch_all(
+                """
+                SELECT id, page_number, ocr_text, final_text, review_status,
+                       extraction_method, page_metadata, updated_at
+                FROM knowledge_pages
+                WHERE source_version_id = %s
+                ORDER BY page_number
+                LIMIT %s OFFSET %s
+                """,
+                (str(version_id), limit, offset),
+            )
+        return {
+            "items": [
+                {
+                    "page_id": str(row[0]),
+                    "page_number": row[1],
+                    "ocr_text": row[2],
+                    "final_text": row[3],
+                    "review_status": row[4],
+                    "extraction_method": row[5],
+                    "page_metadata": row[6],
+                    "updated_at": row[7].isoformat() if row[7] else None,
+                }
+                for row in rows
+            ],
+            "limit": limit,
+            "offset": offset,
+        }
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Knowledge database is unavailable.") from exc
