@@ -5,6 +5,8 @@ from app.core.config import settings
 from app.api.routes.chat import router as chat_router
 from app.api.routes.knowledge import router as knowledge_router
 from app.api.routes.knowledge_pages import router as knowledge_pages_router
+from app.api.routes.storage import router as storage_router
+from app.core.storage import b2_is_configured, storage_is_ready
 from app.db import database_is_ready, database_error_diagnostic
 
 app = FastAPI(
@@ -24,6 +26,7 @@ app.add_middleware(
 app.include_router(chat_router, prefix="/v1")
 app.include_router(knowledge_router, prefix="/v1")
 app.include_router(knowledge_pages_router, prefix="/v1")
+app.include_router(storage_router, prefix="/v1")
 
 
 @app.get("/health")
@@ -40,3 +43,14 @@ async def database_health() -> dict[str, str]:
         from fastapi import HTTPException
         raise HTTPException(status_code=503, detail=f"Database connection failed: {database_error_diagnostic()}")
     return {"status": "ok", "database": "connected"}
+
+
+@app.get("/health/storage")
+async def storage_health() -> dict[str, str]:
+    if not b2_is_configured():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail="Backblaze B2 storage is not configured.")
+    if not storage_is_ready():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail="Backblaze B2 storage connection failed.")
+    return {"status": "ok", "storage": "connected", "provider": "backblaze-b2"}
