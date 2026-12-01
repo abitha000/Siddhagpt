@@ -1,18 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const API_BASE_URL = process.env.API_BASE_URL ?? "http://localhost:8000";
 
 export async function POST(request: NextRequest) {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    return NextResponse.json({ error: "Storage gateway is not configured." }, { status: 503 });
-  }
-
-  const authorization = request.headers.get("authorization");
-  if (!authorization?.startsWith("Bearer ")) {
-    return NextResponse.json({ error: "Sign in is required." }, { status: 401 });
-  }
-
   let payload: { objectKey?: unknown };
   try {
     payload = await request.json();
@@ -21,27 +11,38 @@ export async function POST(request: NextRequest) {
   }
 
   const objectKey = payload.objectKey;
-  if (typeof objectKey !== "string" || !objectKey || objectKey.startsWith("/") || objectKey.includes("..") || objectKey.includes("\\") || objectKey.length > 1024) {
+  if (
+    typeof objectKey !== "string" ||
+    !objectKey ||
+    objectKey.startsWith("/") ||
+    objectKey.includes("..") ||
+    objectKey.includes("\\") ||
+    objectKey.length > 1024
+  ) {
     return NextResponse.json({ error: "Invalid objectKey." }, { status: 400 });
   }
 
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
+  const adminKey = request.headers.get("x-admin-key");
+  if (adminKey) {
+    headers["x-admin-key"] = adminKey;
+  }
+
   try {
-    const response = await fetch(
-      `${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/blomp-textbook-download-url`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          authorization,
-        },
-        body: JSON.stringify({ objectKey }),
-        cache: "no-store",
-      },
-    );
+    const response = await fetch(new URL("/v1/storage/download-url", API_BASE_URL), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ object_key: objectKey }),
+      cache: "no-store",
+    });
     const data = await response.json().catch(() => ({}));
     return NextResponse.json(data, { status: response.status });
   } catch {
-    return NextResponse.json({ error: "Blomp storage gateway is temporarily unavailable." }, { status: 502 });
+    return NextResponse.json(
+      { error: "Backblaze B2 storage gateway is temporarily unavailable." },
+      { status: 502 },
+    );
   }
 }
