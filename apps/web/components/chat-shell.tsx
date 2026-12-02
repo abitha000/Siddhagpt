@@ -1,153 +1,475 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { ArrowUp, Menu, Mic, Paperclip, Plus, Sparkles, UserRound, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Copy,
+  Menu,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  X,
+} from "lucide-react";
 
-type Message = { id: string; role: "user" | "assistant"; content: string };
+type Role = "user" | "assistant";
 
-export default function ChatShell() {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [question, setQuestion] = useState("");
+interface Message {
+  id: string;
+  role: Role;
+  content: string;
+  grounded?: boolean;
+}
+
+const SUGGESTIONS = [
+  {
+    title: "வாதம், பித்தம், கபம்",
+    subtitle: "முக்குற்றங்களின் அடிப்படை விளக்கம்",
+    prompt: "சித்த மருத்துவத்தில் வாதம், பித்தம், கபம் ஆகிய முக்குற்றங்களை எளிமையாக விளக்குங்கள்.",
+  },
+  {
+    title: "வர்மப் புள்ளிகள்",
+    subtitle: "Varmam points & clinical safety",
+    prompt: "வர்ம மருத்துவத்தில் முக்கிய வர்மப் புள்ளிகள் மற்றும் பாதுகாப்பு நெறிமுறைகள் என்ன?",
+  },
+  {
+    title: "Siddha vs Modern",
+    subtitle: "Integrated pathophysiology view",
+    prompt: "நீரிழிவு (Madhumegam / Diabetes Mellitus) பற்றி சித்த மற்றும் நவீன மருத்துவ ஒப்பீடு தருக.",
+  },
+  {
+    title: "Exam Revision",
+    subtitle: "Structured BSMS 10-mark answer",
+    prompt: "அறுசுவைகளின் மருத்துவ குணங்களை BSMS தேர்வுக்கு ஏற்றவாறு சுருக்கமாகத் தருக.",
+  },
+];
+
+export function ChatShell() {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [sending, setSending] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, sending]);
+  const scrollToBottom = (smooth = true) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: smooth ? "smooth" : "auto",
+    });
+  };
 
-  async function submitQuestion(event?: FormEvent) {
-    event?.preventDefault();
-    const text = question.trim();
-    if (!text || sending) return;
+  useEffect(() => {
+    scrollToBottom(true);
+  }, [messages, isLoading]);
 
-    const previous = messages.slice(-16).map(({ role, content }) => ({ role, content }));
-    setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", content: text }]);
-    setQuestion("");
-    setSending(true);
-    setNotice("");
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBtn(distanceFromBottom > 140);
+  };
+
+  const adjustTextarea = () => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 150)}px`;
+  };
+
+  const sendMessage = async (textOverride?: string) => {
+    const text = (textOverride ?? input).trim();
+    if (!text || isLoading) return;
+
+    const userMsg: Message = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      content: text,
+    };
+
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
+    if (!textOverride) {
+      setInput("");
+      if (textareaRef.current) textareaRef.current.style.height = "auto";
+    }
+    setIsLoading(true);
 
     try {
-      const response = await fetch("/api/chat", {
+      const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          question: text,
-          mode: "auto",
+          message: text,
           language: "ta",
-          answer_format: "auto",
-          history: previous,
+          perspective: "auto",
+          history: nextMessages.slice(-8).map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error ?? data.detail ?? "இந்த நேரத்தில் பதில் உருவாக்க முடியவில்லை.");
-      }
-      setMessages((current) => [
-        ...current,
-        { id: crypto.randomUUID(), role: "assistant", content: data.answer },
-      ]);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "இணைப்பில் சிக்கல் ஏற்பட்டது.");
-    } finally {
-      setSending(false);
-      textareaRef.current?.focus();
-    }
-  }
 
-  function startNewChat() {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to reach SiddhaGPT right now.");
+      }
+
+      const assistantMsg: Message = {
+        id: `a-${Date.now()}`,
+        role: "assistant",
+        content: data.answer || data.reply || "பதில் பெற முடியவில்லை.",
+        grounded: Boolean(data.grounded),
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Something went wrong. Please try again.";
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "assistant",
+          content: `⚠️ ${message}`,
+        },
+      ]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCopy = async (id: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleRegenerate = () => {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (!lastUser || isLoading) return;
+    setMessages((prev) => {
+      const idx = prev.findLastIndex((m) => m.role === "user");
+      return idx >= 0 ? prev.slice(0, idx) : prev;
+    });
+    void sendMessage(lastUser.content);
+  };
+
+  const startNewChat = () => {
     setMessages([]);
-    setNotice("");
+    setInput("");
     setDrawerOpen(false);
-    setQuestion("");
-  }
+  };
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <button className="icon-button" aria-label="Open navigation" onClick={() => setDrawerOpen(true)}>
-          <Menu size={22} />
-        </button>
-        <Link className="brand" href="/" aria-label="SiddhaGPT home">
-          <span className="brand-mark"><span /></span>
-          <span>Siddha<span className="brand-gold">GPT</span></span>
-        </Link>
-        <button className="icon-button profile-button" aria-label="Profile">
-          <UserRound size={20} />
-        </button>
-      </header>
+    <div
+      className="flex h-[100dvh] w-full overflow-hidden"
+      style={{ background: "var(--bg-canvas)", color: "var(--text-primary)" }}
+    >
+      {/* Mobile Drawer Backdrop */}
+      {drawerOpen && (
+        <div
+          onClick={() => setDrawerOpen(false)}
+          className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] md:hidden"
+        />
+      )}
 
-      <div className={drawerOpen ? "drawer-backdrop visible" : "drawer-backdrop"} onClick={() => setDrawerOpen(false)} />
-      <aside className={drawerOpen ? "sidebar open" : "sidebar"} aria-hidden={!drawerOpen}>
-        <div className="sidebar-head">
-          <span className="sidebar-brand">Siddha<span>GPT</span></span>
-          <button className="icon-button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}><X size={20} /></button>
-        </div>
-        <button className="new-chat" onClick={startNewChat}><Plus size={18} /> புதிய உரையாடல்</button>
-        <div className="sidebar-section-label">உரையாடல்கள்</div>
-        {messages.length > 0 ? (
-          <button className="history-item" onClick={() => setDrawerOpen(false)}>
-            <span className="history-dot" /> {messages.find((item) => item.role === "user")?.content ?? "தற்போதைய உரையாடல்"}
+      {/* Sidebar / Mobile Drawer */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r transition-transform duration-300 md:static md:translate-x-0 ${
+          drawerOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+        style={{
+          background: "var(--bg-sidebar)",
+          borderColor: "var(--border-subtle)",
+          paddingTop: "env(safe-area-inset-top)",
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
+      >
+        <div className="flex items-center justify-between px-4 py-4">
+          <div className="flex items-center gap-2.5">
+            <div
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-white shadow-sm"
+              style={{
+                background: "linear-gradient(135deg, #0f766e 0%, #115e59 100%)",
+              }}
+            >
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <span className="text-base font-semibold tracking-tight">SiddhaGPT</span>
+          </div>
+          <button
+            onClick={() => setDrawerOpen(false)}
+            className="flex h-10 w-10 items-center justify-center rounded-full md:hidden"
+            aria-label="Close menu"
+          >
+            <X className="h-5 w-5" style={{ color: "var(--text-secondary)" }} />
           </button>
-        ) : (
-          <p className="empty-history">உங்கள் உரையாடல்கள் இங்கே தோன்றும்</p>
-        )}
-        <div className="sidebar-footer">
-          <div className="sidebar-note">BSMS மாணவர்களுக்கான அறிவுத் துணை</div>
-          <div className="profile-row"><span className="avatar">S</span><span><strong>மாணவர்</strong><small>SiddhaGPT</small></span></div>
+        </div>
+
+        <div className="px-3">
+          <button
+            onClick={startNewChat}
+            className="flex w-full items-center gap-2.5 rounded-2xl px-4 py-3 text-sm font-medium transition-all active:scale-[0.98]"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <Plus className="h-4 w-4" style={{ color: "var(--accent)" }} />
+            New Chat
+          </button>
+        </div>
+
+        <div className="mt-auto px-4 py-4 text-xs" style={{ color: "var(--text-muted)" }}>
+          Educational support for BSMS students. Not for individualized diagnosis.
         </div>
       </aside>
 
-      <section className={messages.length === 0 ? "conversation conversation-empty" : "conversation"}>
-        {messages.length === 0 ? (
-          <div className="welcome">
-            <div className="welcome-symbol"><Sparkles size={20} /></div>
-            <p className="eyebrow">SIDDHA INTELLIGENCE</p>
-            <h1>வணக்கம். <span>என்ன தெரிந்துகொள்ள விரும்புகிறீர்கள்?</span></h1>
-            <p className="welcome-copy">சித்த மருத்துவத்தின் ஆழமான அறிவிலிருந்து நவீன ஆய்வுகள் வரை — உங்கள் கேள்வியைக் கேளுங்கள்.</p>
-          </div>
-        ) : (
-          <div className="messages">
-            {messages.map((message) => (
-              <article key={message.id} className={message.role === "user" ? "message user-message" : "message assistant-message"}>
-                {message.role === "assistant" && <div className="assistant-avatar"><span className="brand-mark mini"><span /></span></div>}
-                <div className="message-content">
-                  {message.role === "assistant" && <div className="message-label">Siddha<span>GPT</span></div>}
-                  <p>{message.content}</p>
-                </div>
-              </article>
-            ))}
-            {sending && <div className="thinking"><span /><span /><span /> <small>பதில் தயாராகிறது…</small></div>}
-            <div ref={bottomRef} />
-          </div>
-        )}
-        {notice && <div className="notice" role="status">{notice}</div>}
-      </section>
+      {/* Main Chat Area */}
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        {/* Aurora Wave Glow */}
+        <div className="aurora-bg" />
 
-      <footer className="composer-area">
-        <form className="composer" onSubmit={submitQuestion}>
-          <textarea
-            ref={textareaRef}
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void submitQuestion(); } }}
-            placeholder="எதையும் கேளுங்கள்…"
-            rows={1}
-            aria-label="Ask SiddhaGPT"
-          />
-          <div className="composer-actions">
-            <div className="composer-tools">
-              <button type="button" className="tool-button" aria-label="Attach a file" title="கோப்பு பதிவேற்றம் விரைவில்"><Paperclip size={19} /></button>
-              <button type="button" className="tool-button voice-button" aria-label="Voice input coming soon" title="குரல் உள்ளீடு விரைவில்"><Mic size={19} /></button>
-            </div>
-            <button className="send-button" type="submit" disabled={!question.trim() || sending} aria-label="Send message">
-              <ArrowUp size={20} />
+        {/* Top Bar */}
+        <header
+          className="relative z-10 flex items-center justify-between px-3 py-2.5 md:px-6"
+          style={{ paddingTop: "max(0.625rem, env(safe-area-inset-top))" }}
+        >
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setDrawerOpen(true)}
+              className="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-black/5 md:hidden"
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
             </button>
+            <span className="text-base font-semibold tracking-tight md:hidden">
+              SiddhaGPT
+            </span>
           </div>
-        </form>
-        <p className="disclaimer">கல்வி மற்றும் ஆய்வு நோக்கத்திற்கான உதவியாளர் · மருத்துவ முடிவுகளுக்கு நிபுணர் ஆலோசனை அவசியம்</p>
-      </footer>
-    </main>
+
+          <button
+            onClick={startNewChat}
+            className="flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors hover:bg-black/5 md:hidden"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <Plus className="h-4 w-4" />
+            New
+          </button>
+        </header>
+
+        {/* Scrollable Conversation */}
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="relative z-10 flex-1 overflow-y-auto px-4 pb-36 pt-2 md:px-8"
+        >
+          <div className="mx-auto max-w-3xl">
+            {messages.length === 0 ? (
+              <div className="msg-enter flex flex-col items-center pt-8 text-center md:pt-16">
+                <div
+                  className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-md"
+                  style={{
+                    background: "linear-gradient(135deg, #0f766e 0%, #d97706 140%)",
+                  }}
+                >
+                  <Sparkles className="h-7 w-7" />
+                </div>
+                <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
+                  வணக்கம், BSMS மாணவரே
+                </h1>
+                <p
+                  className="mt-2 max-w-md text-sm leading-relaxed md:text-base"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Ask naturally in Tamil or English—SiddhaGPT automatically adapts between
+                  classical Siddha and modern medical perspectives.
+                </p>
+
+                <div className="mt-8 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+                  {SUGGESTIONS.map((item) => (
+                    <button
+                      key={item.title}
+                      onClick={() => void sendMessage(item.prompt)}
+                      className="group flex flex-col items-start rounded-2xl p-4 text-left transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
+                      style={{
+                        background: "var(--bg-surface)",
+                        border: "1px solid var(--border-subtle)",
+                        boxShadow: "0 2px 10px rgba(0,0,0,0.02)",
+                      }}
+                    >
+                      <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                        {item.title}
+                      </span>
+                      <span className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                        {item.subtitle}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-6 py-4">
+                {messages.map((msg, idx) =>
+                  msg.role === "user" ? (
+                    <div key={msg.id} className="msg-enter flex justify-end">
+                      <div
+                        className="max-w-[85%] rounded-3xl px-4 py-3 text-[15px] leading-relaxed md:max-w-[75%]"
+                        style={{
+                          background: "var(--bg-user-bubble)",
+                          color: "var(--text-primary)",
+                        }}
+                      >
+                        {msg.content}
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={msg.id} className="msg-enter flex items-start gap-3">
+                      <div
+                        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
+                        style={{
+                          background: "linear-gradient(135deg, #0f766e 0%, #115e59 100%)",
+                        }}
+                      >
+                        <Sparkles className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="whitespace-pre-wrap text-[15px] leading-[1.7]">
+                          {msg.content}
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-2">
+                          <button
+                            onClick={() => void handleCopy(msg.id, msg.content)}
+                            className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors hover:bg-black/5"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {copiedId === msg.id ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                Copy
+                              </>
+                            )}
+                          </button>
+                          {idx === messages.length - 1 && !isLoading && (
+                            <button
+                              onClick={handleRegenerate}
+                              className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors hover:bg-black/5"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Regenerate
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ),
+                )}
+
+                {isLoading && (
+                  <div className="msg-enter flex items-start gap-3">
+                    <div
+                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
+                      style={{
+                        background: "linear-gradient(135deg, #0f766e 0%, #d97706 140%)",
+                      }}
+                    >
+                      <Sparkles className="h-4 w-4 animate-pulse" />
+                    </div>
+                    <div className="flex flex-1 flex-col gap-2.5 pt-2">
+                      <div className="thinking-wave w-3/4" />
+                      <div className="thinking-wave w-1/2" />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Scroll to Bottom Pill */}
+        {showScrollBtn && (
+          <button
+            onClick={() => scrollToBottom(true)}
+            className="fixed bottom-28 left-1/2 z-20 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full shadow-md transition-transform active:scale-95 md:left-[calc(50%+9rem)]"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+            aria-label="Scroll to bottom"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </button>
+        )}
+
+        {/* Floating Pill Input Bar */}
+        <div
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-3 pb-3 pt-6 md:left-72 md:px-8 md:pb-5"
+          style={{
+            background: "linear-gradient(to top, var(--bg-canvas) 65%, transparent)",
+            paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
+          }}
+        >
+          <div className="pointer-events-auto mx-auto max-w-3xl">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendMessage();
+              }}
+              className="input-pill-glow flex items-end gap-2 rounded-[28px] px-4 py-2 transition-shadow duration-200"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-subtle)",
+                boxShadow: "var(--shadow-pill)",
+              }}
+            >
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  adjustTextarea();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendMessage();
+                  }
+                }}
+                placeholder="Ask SiddhaGPT in Tamil or English..."
+                className="max-h-36 flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-snug outline-none placeholder:text-[#7a8880]"
+              />
+              <button
+                type="submit"
+                disabled={!input.trim() || isLoading}
+                className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition-all active:scale-90 disabled:opacity-35"
+                style={{ background: "var(--accent)" }}
+                aria-label="Send message"
+              >
+                <ArrowUp className="h-5 w-5" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
