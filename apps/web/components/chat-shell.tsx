@@ -473,3 +473,5 @@ export function ChatShell() {
     </div>
   );
 }
+
+export default ChatShell;
