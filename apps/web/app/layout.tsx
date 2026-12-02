@@ -1,21 +1,47 @@
 import type { Metadata, Viewport } from "next";
+import { Inter, Noto_Sans_Tamil } from "next/font/google";
 import "./globals.css";
 
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const notoTamil = Noto_Sans_Tamil({
+  subsets: ["tamil"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-tamil",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "SiddhaGPT — Learn Siddha, clearly",
-  description: "A Tamil-first conversational learning companion for BSMS students.",
-  applicationName: "SiddhaGPT",
+  title: "SiddhaGPT — Tamil-First Siddha Medical AI",
+  description:
+    "Mobile-first conversational learning assistant for BSMS Siddha medicine students.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "SiddhaGPT",
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#10251f",
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: "cover",
+  themeColor: "#fafafa",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html lang="ta">
+    <html lang="ta" className={`${inter.variable} ${notoTamil.variable}`}>
       <body>{children}</body>
     </html>
   );
