@@ -42,6 +42,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ta" className={`${inter.variable} ${notoTamil.variable}`}>
+      <head>
+        <script src="https://cdn.tailwindcss.com" />
+      </head>
       <body>{children}</body>
     </html>
   );
