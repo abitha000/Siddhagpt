@@ -4,12 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   Check,
   Copy,
   Menu,
+  Moon,
   Plus,
   RotateCcw,
   Sparkles,
+  Sun,
   X,
 } from "lucide-react";
 
@@ -25,22 +28,22 @@ interface Message {
 const SUGGESTIONS = [
   {
     title: "வாதம், பித்தம், கபம்",
-    subtitle: "முக்குற்றங்களின் அடிப்படை விளக்கம்",
+    subtitle: "Mukutram — Three Humors",
     prompt: "சித்த மருத்துவத்தில் வாதம், பித்தம், கபம் ஆகிய முக்குற்றங்களை எளிமையாக விளக்குங்கள்.",
   },
   {
     title: "வர்மப் புள்ளிகள்",
-    subtitle: "Varmam points & clinical safety",
+    subtitle: "Varmam & Clinical Safety",
     prompt: "வர்ம மருத்துவத்தில் முக்கிய வர்மப் புள்ளிகள் மற்றும் பாதுகாப்பு நெறிமுறைகள் என்ன?",
   },
   {
     title: "Siddha vs Modern",
-    subtitle: "Integrated pathophysiology view",
+    subtitle: "Integrated Pathophysiology",
     prompt: "நீரிழிவு (Madhumegam / Diabetes Mellitus) பற்றி சித்த மற்றும் நவீன மருத்துவ ஒப்பீடு தருக.",
   },
   {
     title: "Exam Revision",
-    subtitle: "Structured BSMS 10-mark answer",
+    subtitle: "BSMS 10-Mark Answer",
     prompt: "அறுசுவைகளின் மருத்துவ குணங்களை BSMS தேர்வுக்கு ஏற்றவாறு சுருக்கமாகத் தருக.",
   },
 ];
@@ -52,9 +55,14 @@ export function ChatShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+  }, [darkMode]);
 
   const scrollToBottom = (smooth = true) => {
     const el = scrollRef.current;
@@ -179,17 +187,17 @@ export function ChatShell() {
       {drawerOpen && (
         <div
           onClick={() => setDrawerOpen(false)}
-          className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] md:hidden"
+          className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px] md:hidden"
         />
       )}
 
-      {/* Sidebar / Mobile Drawer */}
+      {/* Slide-over Drawer / Desktop Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r transition-transform duration-300 md:static md:translate-x-0 ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         style={{
-          background: "var(--bg-sidebar)",
+          background: "var(--bg-surface-low)",
           borderColor: "var(--border-subtle)",
           paddingTop: "env(safe-area-inset-top)",
           paddingBottom: "env(safe-area-inset-bottom)",
@@ -198,14 +206,19 @@ export function ChatShell() {
         <div className="flex items-center justify-between px-4 py-4">
           <div className="flex items-center gap-2.5">
             <div
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-white shadow-sm"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-sm"
               style={{
-                background: "linear-gradient(135deg, #0f766e 0%, #115e59 100%)",
+                background: "linear-gradient(135deg, #005139 0%, #106b4e 100%)",
               }}
             >
               <Sparkles className="h-4 w-4" />
             </div>
-            <span className="text-base font-semibold tracking-tight">SiddhaGPT</span>
+            <div>
+              <div className="text-base font-semibold tracking-tight">SiddhaGPT</div>
+              <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                Herbal Intelligence
+              </div>
+            </div>
           </div>
           <button
             onClick={() => setDrawerOpen(false)}
@@ -226,19 +239,29 @@ export function ChatShell() {
               color: "var(--text-primary)",
             }}
           >
-            <Plus className="h-4 w-4" style={{ color: "var(--accent)" }} />
+            <Plus className="h-4 w-4" style={{ color: "var(--primary)" }} />
             New Chat
           </button>
         </div>
 
-        <div className="mt-auto px-4 py-4 text-xs" style={{ color: "var(--text-muted)" }}>
+        <div className="mt-4 px-3">
+          <button
+            onClick={() => setDarkMode((d) => !d)}
+            className="flex w-full items-center justify-between rounded-2xl px-4 py-2.5 text-xs font-medium transition-colors hover:bg-black/5"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <span>{darkMode ? "Light Mode" : "Dark Mode"}</span>
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </div>
+
+        <div className="mt-auto px-4 py-4 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
           Educational support for BSMS students. Not for individualized diagnosis.
         </div>
       </aside>
 
       {/* Main Chat Area */}
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {/* Aurora Wave Glow */}
         <div className="aurora-bg" />
 
         {/* Top Bar */}
@@ -259,14 +282,24 @@ export function ChatShell() {
             </span>
           </div>
 
-          <button
-            onClick={startNewChat}
-            className="flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors hover:bg-black/5 md:hidden"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            <Plus className="h-4 w-4" />
-            New
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-black/5 md:hidden"
+              aria-label="Toggle theme"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              onClick={startNewChat}
+              className="flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors hover:bg-black/5 md:hidden"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <Plus className="h-4 w-4" />
+              New
+            </button>
+          </div>
         </header>
 
         {/* Scrollable Conversation */}
@@ -277,24 +310,24 @@ export function ChatShell() {
         >
           <div className="mx-auto max-w-3xl">
             {messages.length === 0 ? (
-              <div className="msg-enter flex flex-col items-center pt-8 text-center md:pt-16">
+              <div className="msg-enter flex flex-col items-center pt-8 text-center md:pt-14">
                 <div
                   className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-md"
                   style={{
-                    background: "linear-gradient(135deg, #0f766e 0%, #d97706 140%)",
+                    background: "linear-gradient(135deg, #005139 0%, #d4942a 140%)",
                   }}
                 >
                   <Sparkles className="h-7 w-7" />
                 </div>
-                <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
+                <h1 className="text-[28px] font-semibold leading-tight tracking-tight md:text-[36px]">
                   வணக்கம், BSMS மாணவரே
                 </h1>
                 <p
-                  className="mt-2 max-w-md text-sm leading-relaxed md:text-base"
+                  className="mt-2.5 max-w-md text-[15px] leading-relaxed md:text-base"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Ask naturally in Tamil or English—SiddhaGPT automatically adapts between
-                  classical Siddha and modern medical perspectives.
+                  Ask naturally in Tamil or English—SiddhaGPT blends classical Siddha wisdom
+                  with modern medical clarity.
                 </p>
 
                 <div className="mt-8 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
@@ -339,13 +372,25 @@ export function ChatShell() {
                       <div
                         className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
                         style={{
-                          background: "linear-gradient(135deg, #0f766e 0%, #115e59 100%)",
+                          background: "linear-gradient(135deg, #005139 0%, #106b4e 100%)",
                         }}
                       >
                         <Sparkles className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="whitespace-pre-wrap text-[15px] leading-[1.7]">
+                        {msg.grounded && (
+                          <div
+                            className="mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                            style={{
+                              background: "var(--secondary-container)",
+                              color: "var(--on-secondary-container)",
+                            }}
+                          >
+                            <BookOpen className="h-3 w-3" />
+                            Verified Textbook Grounding
+                          </div>
+                        )}
+                        <div className="whitespace-pre-wrap text-[15px] leading-[1.65]">
                           {msg.content}
                         </div>
                         <div className="mt-2.5 flex items-center gap-2">
@@ -356,7 +401,7 @@ export function ChatShell() {
                           >
                             {copiedId === msg.id ? (
                               <>
-                                <Check className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                                <Check className="h-3.5 w-3.5" style={{ color: "var(--primary)" }} />
                                 Copied
                               </>
                             ) : (
@@ -387,7 +432,7 @@ export function ChatShell() {
                     <div
                       className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
                       style={{
-                        background: "linear-gradient(135deg, #0f766e 0%, #d97706 140%)",
+                        background: "linear-gradient(135deg, #005139 0%, #d4942a 140%)",
                       }}
                     >
                       <Sparkles className="h-4 w-4 animate-pulse" />
@@ -455,13 +500,14 @@ export function ChatShell() {
                   }
                 }}
                 placeholder="Ask SiddhaGPT in Tamil or English..."
-                className="max-h-36 flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-snug outline-none placeholder:text-[#7a8880]"
+                className="max-h-36 flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-snug outline-none"
+                style={{ color: "var(--text-primary)" }}
               />
               <button
                 type="submit"
                 disabled={!input.trim() || isLoading}
                 className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition-all active:scale-90 disabled:opacity-35"
-                style={{ background: "var(--accent)" }}
+                style={{ background: "var(--primary)" }}
                 aria-label="Send message"
               >
                 <ArrowUp className="h-5 w-5" />
