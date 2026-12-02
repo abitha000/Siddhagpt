@@ -180,9 +180,18 @@ export function ChatShell() {
 
   return (
     <div
-      className="flex h-[100dvh] w-full overflow-hidden"
-      style={{ background: "var(--bg-canvas)", color: "var(--text-primary)" }}
+      className={`flex h-[100dvh] w-full overflow-hidden ${
+        messages.length === 0 ? "hero-espresso-wave" : "surface-cream-white"
+      }`}
+      style={{ color: "var(--text-primary)" }}
     >
+      {/* Full-Screen Thinking Color Glow Overlay */}
+      {isLoading && (
+        <div
+          aria-hidden="true"
+          className="thinking-edge-glow fixed inset-0 z-20 pointer-events-none"
+        />
+      )}
       {/* Mobile Drawer Backdrop */}
       {drawerOpen && (
         <div
@@ -262,7 +271,16 @@ export function ChatShell() {
 
       {/* Main Chat Area */}
       <main className="relative flex min-w-0 flex-1 flex-col">
-        <div className="aurora-bg" />
+        {messages.length === 0 && (
+          <div
+            aria-hidden="true"
+            className="espresso-orb fixed left-1/2 top-1/3 w-96 h-96 rounded-full blur-3xl pointer-events-none"
+            style={{
+              background:
+                "radial-gradient(circle at 40% 40%, rgba(246, 237, 224, 0.88), rgba(168, 118, 72, 0.55) 50%, rgba(69, 39, 21, 0.45) 85%)",
+            }}
+          />
+        )}
 
         {/* Top Bar */}
         <header
