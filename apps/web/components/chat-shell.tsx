@@ -27,26 +27,13 @@ interface Message {
   grounded?: boolean;
 }
 
-function PalmLeafIcon({ className = "h-5 w-5" }: { className?: string }) {
+function PalmLeafIcon({ className = "h-8 w-8" }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M4 7.5C7.5 6 16.5 6 20 7.5v9C16.5 15 7.5 15 4 16.5v-9Z" />
-      <path d="M8 7v9" />
-      <path d="M16 7v9" />
-      <circle cx="8" cy="11.5" r="0.8" fill="currentColor" />
-      <circle cx="16" cy="11.5" r="0.8" fill="currentColor" />
-      <path d="M10.5 10.5h3" />
-      <path d="M10.5 13h3" />
-    </svg>
+    <img
+      src="/palm-leaf-icon.png"
+      alt="SiddhaGPT"
+      className={`object-contain ${className}`}
+    />
   );
 }
 
@@ -262,14 +249,7 @@ export function ChatShell() {
       >
         <div className="flex items-center justify-between px-4 py-4">
           <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-sm"
-              style={{
-                background: "linear-gradient(135deg, #005139 0%, #106b4e 100%)",
-              }}
-            >
-              <PalmLeafIcon className="h-5 w-5" />
-            </div>
+            <PalmLeafIcon className="h-9 w-9" />
             <div>
               <div className="text-base font-semibold tracking-tight">SiddhaGPT</div>
               <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
@@ -423,14 +403,7 @@ export function ChatShell() {
           <div className="mx-auto max-w-3xl">
             {isWelcome ? (
               <div className="msg-enter flex flex-col items-center pt-6 text-center md:pt-12">
-                <div
-                  className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl text-white shadow-md"
-                  style={{
-                    background: "linear-gradient(135deg, #005139 0%, #d4942a 140%)",
-                  }}
-                >
-                  <PalmLeafIcon className="h-8 w-8" />
-                </div>
+                <PalmLeafIcon className="mb-4 h-20 w-20 drop-shadow-sm" />
 
                 {/* Bilingual Hero: Kavivanar for Tamil, Ringbearer/Cinzel for English */}
                 <h1
@@ -495,14 +468,7 @@ export function ChatShell() {
                     </div>
                   ) : (
                     <div key={msg.id} className="msg-enter flex items-start gap-3">
-                      <div
-                        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
-                        style={{
-                          background: "linear-gradient(135deg, #005139 0%, #106b4e 100%)",
-                        }}
-                      >
-                        <PalmLeafIcon className="h-4 w-4" />
-                      </div>
+                      <PalmLeafIcon className="mt-0.5 h-8 w-8 shrink-0" />
                       <div className="min-w-0 flex-1">
                         {msg.grounded && (
                           <div
@@ -555,14 +521,7 @@ export function ChatShell() {
 
                 {isLoading && (
                   <div className="msg-enter flex items-start gap-3">
-                    <div
-                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
-                      style={{
-                        background: "linear-gradient(135deg, #005139 0%, #d4942a 140%)",
-                      }}
-                    >
-                      <PalmLeafIcon className="h-4 w-4 animate-pulse" />
-                    </div>
+                    <PalmLeafIcon className="mt-0.5 h-8 w-8 shrink-0 animate-pulse" />
                     <div className="flex flex-1 flex-col gap-2.5 pt-2">
                       <div className="thinking-wave w-3/4" />
                       <div className="thinking-wave w-1/2" />
