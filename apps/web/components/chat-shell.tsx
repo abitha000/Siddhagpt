@@ -7,12 +7,14 @@ import {
   BookOpen,
   Check,
   Copy,
+  LogIn,
+  LogOut,
   Menu,
   Moon,
   Plus,
   RotateCcw,
-  Sparkles,
   Sun,
+  User,
   X,
 } from "lucide-react";
 
@@ -23,6 +25,29 @@ interface Message {
   role: Role;
   content: string;
   grounded?: boolean;
+}
+
+function PalmLeafIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4 7.5C7.5 6 16.5 6 20 7.5v9C16.5 15 7.5 15 4 16.5v-9Z" />
+      <path d="M8 7v9" />
+      <path d="M16 7v9" />
+      <circle cx="8" cy="11.5" r="0.8" fill="currentColor" />
+      <circle cx="16" cy="11.5" r="0.8" fill="currentColor" />
+      <path d="M10.5 10.5h3" />
+      <path d="M10.5 13h3" />
+    </svg>
+  );
 }
 
 const SUGGESTIONS = [
@@ -42,9 +67,9 @@ const SUGGESTIONS = [
     prompt: "நீரிழிவு (Madhumegam / Diabetes Mellitus) பற்றி சித்த மற்றும் நவீன மருத்துவ ஒப்பீடு தருக.",
   },
   {
-    title: "Exam Revision",
+    title: "Exam Revision (Tanglish / EN)",
     subtitle: "BSMS 10-Mark Answer",
-    prompt: "அறுசுவைகளின் மருத்துவ குணங்களை BSMS தேர்வுக்கு ஏற்றவாறு சுருக்கமாகத் தருக.",
+    prompt: "Arusuvai (6 tastes) oda medicinal properties ah BSMS exam ku short ah sollunga.",
   },
 ];
 
@@ -56,6 +81,13 @@ export function ChatShell() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
+
+  // Account Sign In / Sign Up state
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [userEmail, setUserEmail] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -115,7 +147,7 @@ export function ChatShell() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           message: text,
-          language: "ta",
+          language: "auto",
           perspective: "auto",
           history: nextMessages.slice(-8).map((m) => ({
             role: m.role,
@@ -178,10 +210,25 @@ export function ChatShell() {
     setDrawerOpen(false);
   };
 
+  const handleEmailAuth = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authEmail.trim()) return;
+    setUserEmail(authEmail.trim());
+    setAuthOpen(false);
+    setAuthPassword("");
+  };
+
+  const handleGoogleAuth = () => {
+    setUserEmail("student@siddhagpt.app");
+    setAuthOpen(false);
+  };
+
+  const isWelcome = messages.length === 0;
+
   return (
     <div
       className={`flex h-[100dvh] w-full overflow-hidden ${
-        messages.length === 0 ? "hero-espresso-wave" : "surface-cream-white"
+        isWelcome ? "hero-espresso-wave" : "surface-cream-white"
       }`}
       style={{ color: "var(--text-primary)" }}
     >
@@ -192,17 +239,18 @@ export function ChatShell() {
           className="thinking-edge-glow fixed inset-0 z-20 pointer-events-none"
         />
       )}
-      {/* Mobile Drawer Backdrop */}
+
+      {/* Drawer Backdrop (All screen sizes when open) */}
       {drawerOpen && (
         <div
           onClick={() => setDrawerOpen(false)}
-          className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px] md:hidden"
+          className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px]"
         />
       )}
 
-      {/* Slide-over Drawer / Desktop Sidebar */}
+      {/* Slide-over Drawer (Works on both Mobile & Laptop/Desktop) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r transition-transform duration-300 md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r transition-transform duration-300 ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         style={{
@@ -220,7 +268,7 @@ export function ChatShell() {
                 background: "linear-gradient(135deg, #005139 0%, #106b4e 100%)",
               }}
             >
-              <Sparkles className="h-4 w-4" />
+              <PalmLeafIcon className="h-5 w-5" />
             </div>
             <div>
               <div className="text-base font-semibold tracking-tight">SiddhaGPT</div>
@@ -231,7 +279,7 @@ export function ChatShell() {
           </div>
           <button
             onClick={() => setDrawerOpen(false)}
-            className="flex h-10 w-10 items-center justify-center rounded-full md:hidden"
+            className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/5"
             aria-label="Close menu"
           >
             <X className="h-5 w-5" style={{ color: "var(--text-secondary)" }} />
@@ -253,7 +301,7 @@ export function ChatShell() {
           </button>
         </div>
 
-        <div className="mt-4 px-3">
+        <div className="mt-3 px-3">
           <button
             onClick={() => setDarkMode((d) => !d)}
             className="flex w-full items-center justify-between rounded-2xl px-4 py-2.5 text-xs font-medium transition-colors hover:bg-black/5"
@@ -264,14 +312,49 @@ export function ChatShell() {
           </button>
         </div>
 
-        <div className="mt-auto px-4 py-4 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          Educational support for BSMS students. Not for individualized diagnosis.
+        {/* Account Section */}
+        <div className="mt-auto border-t px-3 py-3" style={{ borderColor: "var(--border-subtle)" }}>
+          {userEmail ? (
+            <div className="flex items-center justify-between rounded-2xl px-3 py-2.5" style={{ background: "var(--bg-surface)" }}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                  style={{ background: "var(--primary)" }}
+                >
+                  <User className="h-4 w-4" />
+                </div>
+                <span className="truncate text-xs font-medium">{userEmail}</span>
+              </div>
+              <button
+                onClick={() => setUserEmail(null)}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full hover:bg-black/5"
+                aria-label="Sign out"
+              >
+                <LogOut className="h-4 w-4" style={{ color: "var(--text-secondary)" }} />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => {
+                setDrawerOpen(false);
+                setAuthOpen(true);
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-semibold text-white transition-all active:scale-[0.98]"
+              style={{ background: "var(--primary)" }}
+            >
+              <LogIn className="h-4 w-4" />
+              Sign In / Sign Up
+            </button>
+          )}
+          <p className="mt-3 px-1 text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            Educational support for BSMS students. Not for individualized diagnosis.
+          </p>
         </div>
       </aside>
 
       {/* Main Chat Area */}
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {messages.length === 0 && (
+        {isWelcome && (
           <div
             aria-hidden="true"
             className="espresso-orb fixed left-1/2 top-1/3 w-96 h-96 rounded-full blur-3xl pointer-events-none"
@@ -282,7 +365,7 @@ export function ChatShell() {
           />
         )}
 
-        {/* Top Bar */}
+        {/* Top Bar (3-line Hamburger visible on BOTH Laptop & Mobile) */}
         <header
           className="relative z-10 flex items-center justify-between px-3 py-2.5 md:px-6"
           style={{ paddingTop: "max(0.625rem, env(safe-area-inset-top))" }}
@@ -290,12 +373,12 @@ export function ChatShell() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setDrawerOpen(true)}
-              className="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-black/5 md:hidden"
+              className="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-black/5"
               aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-base font-semibold tracking-tight md:hidden">
+            <span className="text-base font-semibold tracking-tight">
               SiddhaGPT
             </span>
           </div>
@@ -303,19 +386,30 @@ export function ChatShell() {
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setDarkMode((d) => !d)}
-              className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-black/5 md:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-black/5"
               aria-label="Toggle theme"
               style={{ color: "var(--text-secondary)" }}
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
             <button
+              onClick={() => setAuthOpen(true)}
+              className="flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:bg-black/5"
+              style={{
+                border: "1px solid var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <User className="h-3.5 w-3.5" />
+              <span>{userEmail ? "Account" : "Sign In"}</span>
+            </button>
+            <button
               onClick={startNewChat}
-              className="flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors hover:bg-black/5 md:hidden"
+              className="flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:bg-black/5"
               style={{ color: "var(--text-secondary)" }}
             >
               <Plus className="h-4 w-4" />
-              New
+              <span className="hidden sm:inline">New</span>
             </button>
           </div>
         </header>
@@ -327,25 +421,39 @@ export function ChatShell() {
           className="relative z-10 flex-1 overflow-y-auto px-4 pb-36 pt-2 md:px-8"
         >
           <div className="mx-auto max-w-3xl">
-            {messages.length === 0 ? (
-              <div className="msg-enter flex flex-col items-center pt-8 text-center md:pt-14">
+            {isWelcome ? (
+              <div className="msg-enter flex flex-col items-center pt-6 text-center md:pt-12">
                 <div
-                  className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-md"
+                  className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl text-white shadow-md"
                   style={{
                     background: "linear-gradient(135deg, #005139 0%, #d4942a 140%)",
                   }}
                 >
-                  <Sparkles className="h-7 w-7" />
+                  <PalmLeafIcon className="h-8 w-8" />
                 </div>
-                <h1 className="text-[28px] font-semibold leading-tight tracking-tight md:text-[36px]">
-                  வணக்கம், BSMS மாணவரே
+
+                {/* Bilingual Hero: Kavivanar for Tamil, Ringbearer/Cinzel for English */}
+                <h1
+                  className="text-[28px] leading-snug md:text-[36px]"
+                  style={{ fontFamily: "var(--font-kavivanar), sans-serif" }}
+                >
+                  வணக்கம், சித்த மருத்துவ மாணவரே
                 </h1>
+                <h2
+                  className="mt-1 text-[20px] font-semibold tracking-wide md:text-[26px]"
+                  style={{
+                    fontFamily: "'Ringbearer', var(--font-ringbearer), serif",
+                    color: "var(--primary)",
+                  }}
+                >
+                  SiddhaGPT — Herbal Intelligence
+                </h2>
                 <p
-                  className="mt-2.5 max-w-md text-[15px] leading-relaxed md:text-base"
+                  className="mt-2.5 max-w-md text-[14px] leading-relaxed md:text-[15px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Ask naturally in Tamil or English—SiddhaGPT blends classical Siddha wisdom
-                  with modern medical clarity.
+                  Ask naturally in <strong>Tamil</strong>, <strong>English</strong>,{" "}
+                  <strong>Tamil + English</strong>, or <strong>Tanglish</strong>.
                 </p>
 
                 <div className="mt-8 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
@@ -357,7 +465,7 @@ export function ChatShell() {
                       style={{
                         background: "var(--bg-surface)",
                         border: "1px solid var(--border-subtle)",
-                        boxShadow: "0 2px 10px rgba(0,0,0,0.02)",
+                        boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
                       }}
                     >
                       <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
@@ -393,7 +501,7 @@ export function ChatShell() {
                           background: "linear-gradient(135deg, #005139 0%, #106b4e 100%)",
                         }}
                       >
-                        <Sparkles className="h-4 w-4" />
+                        <PalmLeafIcon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         {msg.grounded && (
@@ -453,7 +561,7 @@ export function ChatShell() {
                         background: "linear-gradient(135deg, #005139 0%, #d4942a 140%)",
                       }}
                     >
-                      <Sparkles className="h-4 w-4 animate-pulse" />
+                      <PalmLeafIcon className="h-4 w-4 animate-pulse" />
                     </div>
                     <div className="flex flex-1 flex-col gap-2.5 pt-2">
                       <div className="thinking-wave w-3/4" />
@@ -470,7 +578,7 @@ export function ChatShell() {
         {showScrollBtn && (
           <button
             onClick={() => scrollToBottom(true)}
-            className="fixed bottom-28 left-1/2 z-20 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full shadow-md transition-transform active:scale-95 md:left-[calc(50%+9rem)]"
+            className="fixed bottom-28 left-1/2 z-20 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full shadow-md transition-transform active:scale-95"
             style={{
               background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
@@ -482,11 +590,13 @@ export function ChatShell() {
           </button>
         )}
 
-        {/* Floating Pill Input Bar */}
+        {/* Floating Pill Input Bar (Transparent backdrop on welcome so espresso wave shows behind!) */}
         <div
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-3 pb-3 pt-6 md:left-72 md:px-8 md:pb-5"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-3 pb-3 pt-6 md:px-8 md:pb-5"
           style={{
-            background: "linear-gradient(to top, var(--bg-canvas) 65%, transparent)",
+            background: isWelcome
+              ? "transparent"
+              : "linear-gradient(to top, var(--bg-canvas) 65%, transparent)",
             paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
           }}
         >
@@ -517,7 +627,7 @@ export function ChatShell() {
                     void sendMessage();
                   }
                 }}
-                placeholder="Ask SiddhaGPT in Tamil or English..."
+                placeholder="Ask in Tamil, English, or Tanglish..."
                 className="max-h-36 flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-snug outline-none"
                 style={{ color: "var(--text-primary)" }}
               />
@@ -534,6 +644,98 @@ export function ChatShell() {
           </div>
         </div>
       </main>
+
+      {/* Account Sign In / Sign Up Modal */}
+      {authOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
+          <div
+            className="w-full max-w-sm rounded-3xl p-6 shadow-2xl"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold">
+                {authMode === "signin" ? "Sign In to SiddhaGPT" : "Create Account"}
+              </h3>
+              <button
+                onClick={() => setAuthOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleAuth}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-medium transition-colors hover:bg-black/5"
+              style={{
+                border: "1px solid var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span>Continue with Google</span>
+            </button>
+
+            <div className="my-4 flex items-center gap-3 text-xs" style={{ color: "var(--text-muted)" }}>
+              <div className="h-px flex-1" style={{ background: "var(--border-subtle)" }} />
+              <span>or with email</span>
+              <div className="h-px flex-1" style={{ background: "var(--border-subtle)" }} />
+            </div>
+
+            <form onSubmit={handleEmailAuth} className="flex flex-col gap-3">
+              <input
+                type="email"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="Email address"
+                className="rounded-2xl px-4 py-2.5 text-sm outline-none"
+                style={{
+                  background: "var(--bg-surface-low)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              />
+              <input
+                type="password"
+                required
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder="Password"
+                className="rounded-2xl px-4 py-2.5 text-sm outline-none"
+                style={{
+                  background: "var(--bg-surface-low)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              />
+              <button
+                type="submit"
+                className="mt-1 rounded-2xl py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                style={{ background: "var(--primary)" }}
+              >
+                {authMode === "signin" ? "Sign In" : "Sign Up"}
+              </button>
+            </form>
+
+            <p className="mt-4 text-center text-xs" style={{ color: "var(--text-secondary)" }}>
+              {authMode === "signin" ? "New to SiddhaGPT? " : "Already have an account? "}
+              <button
+                type="button"
+                onClick={() => setAuthMode(authMode === "signin" ? "signup" : "signin")}
+                className="font-semibold underline"
+                style={{ color: "var(--primary)" }}
+              >
+                {authMode === "signin" ? "Sign Up" : "Sign In"}
+              </button>
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
