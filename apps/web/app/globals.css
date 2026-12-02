@@ -1,17 +1,46 @@
 :root {
+  --primary: #005139;
+  --primary-container: #0f6b4e;
+  --on-primary: #ffffff;
+  --secondary: #845400;
+  --secondary-container: #ffeedd;
+  --on-secondary-container: #643f00;
+  --gold-accent: #d4942a;
+  --emerald-glow: #106b4e;
   --bg-canvas: #fafafa;
   --bg-surface: #ffffff;
-  --bg-sidebar: #f3f5f4;
-  --bg-user-bubble: #eef3f0;
-  --text-primary: #141c18;
-  --text-secondary: #526058;
-  --text-muted: #7a8880;
-  --accent: #0f766e;
-  --accent-soft: rgba(15, 118, 110, 0.12);
-  --accent-gold: #d97706;
-  --border-subtle: rgba(20, 28, 24, 0.08);
-  --shadow-pill: 0 8px 30px rgba(15, 23, 20, 0.07), 0 1px 3px rgba(15, 23, 20, 0.05);
+  --bg-surface-low: #f3f4f3;
+  --bg-surface-container: #eceeed;
+  --bg-user-bubble: #eceeed;
+  --text-primary: #1a1c1c;
+  --text-secondary: #3f4943;
+  --text-muted: #6f7a73;
+  --border-subtle: #bec9c1;
+  --surface-variant: #dae5dd;
+  --shadow-pill: 0 10px 32px rgba(0, 81, 57, 0.08), 0 2px 6px rgba(26, 28, 28, 0.04);
   --spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+  --primary: #86d7b3;
+  --primary-container: #0f6b4e;
+  --on-primary: #003827;
+  --secondary: #ffb958;
+  --secondary-container: #643f00;
+  --on-secondary-container: #ffeedd;
+  --gold-accent: #ffb958;
+  --emerald-glow: #106b4e;
+  --bg-canvas: #121414;
+  --bg-surface: #1e2020;
+  --bg-surface-low: #1a1c1c;
+  --bg-surface-container: #282a2b;
+  --bg-user-bubble: #282a2b;
+  --text-primary: #e2e2e2;
+  --text-secondary: #bec9c1;
+  --text-muted: #88938c;
+  --border-subtle: #3f4943;
+  --surface-variant: #3f4943;
+  --shadow-pill: 0 10px 32px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.2);
 }
 
 * {
@@ -31,7 +60,6 @@ body {
   overscroll-behavior-y: none;
 }
 
-/* Aurora wave background */
 @keyframes auroraFlow {
   0% {
     transform: translate3d(-6%, -4%, 0) scale(1);
@@ -66,12 +94,12 @@ body {
 
 .aurora-bg {
   position: absolute;
-  inset: -20% -10% auto -10%;
-  height: 340px;
+  inset: -18% -10% auto -10%;
+  height: 360px;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 60% 50% at 30% 30%, rgba(15, 118, 110, 0.14), transparent 70%),
-    radial-gradient(ellipse 50% 45% at 72% 40%, rgba(217, 119, 6, 0.1), transparent 70%);
+    radial-gradient(ellipse 60% 50% at 28% 30%, rgba(16, 107, 78, 0.14), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 74% 40%, rgba(212, 148, 42, 0.11), transparent 70%);
   filter: blur(36px);
   animation: auroraFlow 14s ease-in-out infinite;
   z-index: 0;
@@ -86,10 +114,10 @@ body {
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    rgba(15, 118, 110, 0.08) 0%,
-    rgba(15, 118, 110, 0.28) 50%,
-    rgba(217, 119, 6, 0.14) 75%,
-    rgba(15, 118, 110, 0.08) 100%
+    rgba(16, 107, 78, 0.08) 0%,
+    rgba(16, 107, 78, 0.28) 50%,
+    rgba(212, 148, 42, 0.16) 75%,
+    rgba(16, 107, 78, 0.08) 100%
   );
   background-size: 200% 100%;
   animation: waveShimmer 1.6s linear infinite;
@@ -97,11 +125,10 @@ body {
 
 .input-pill-glow:focus-within {
   box-shadow:
-    0 0 0 2px rgba(15, 118, 110, 0.18),
-    0 12px 36px rgba(15, 118, 110, 0.1);
+    0 0 0 2px rgba(16, 107, 78, 0.22),
+    0 12px 36px rgba(0, 81, 57, 0.12);
 }
 
-/* Smooth custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
 }
@@ -109,6 +136,6 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(20, 28, 24, 0.14);
+  background: rgba(111, 122, 115, 0.25);
   border-radius: 999px;
 }
