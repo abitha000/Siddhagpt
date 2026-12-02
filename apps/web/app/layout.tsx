@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Noto_Sans_Tamil } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 
 const inter = Inter({
@@ -42,10 +43,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ta" className={`${inter.variable} ${notoTamil.variable}`}>
-      <head>
-        <script src="https://cdn.tailwindcss.com" />
-      </head>
-      <body>{children}</body>
+      <body>
+        <Script src="https://cdn.tailwindcss.com" strategy="beforeInteractive" />
+        {children}
+      </body>
     </html>
   );
 }
