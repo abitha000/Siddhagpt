@@ -30,11 +30,21 @@ Respond directly in clean, well-structured Markdown (headings, bullet points, bo
 """
 
 
+STOP_WORDS = {
+    "the", "and", "for", "from", "with", "about", "what", "how", "why", "who",
+    "siddha", "book", "books", "explain", "tell", "give", "mark", "level",
+    "பற்றி", "கூறுங்கள்", "விளக்குக", "என்ன", "எப்படி",
+}
+
+
 async def _retrieve_siddha_context(question: str) -> tuple[str, list[dict]]:
     """Retrieve matching Siddha book pages from Seemi Cloud PostgreSQL."""
     if not settings.database_url:
         return "", []
-    tokens = [t for t in re.findall(r"[\w\u0B80-\u0BFF]{3,}", question) if len(t) >= 3][:5]
+    tokens = [
+        t for t in re.findall(r"[\w\u0B80-\u0BFF]{3,}", question)
+        if len(t) >= 3 and t.lower() not in STOP_WORDS
+    ][:5]
     if not tokens:
         return "", []
     try:
