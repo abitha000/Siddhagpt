@@ -4,19 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  BookOpen,
-  Check,
-  Copy,
   LogIn,
   LogOut,
   Menu,
   Moon,
   Plus,
-  RotateCcw,
   Sun,
   User,
   X,
 } from "lucide-react";
+import { AIResponseRenderer, SourceCitation } from "./response/AIResponseRenderer";
+import { ResponseToolbar } from "./response/ResponseToolbar";
 
 type Role = "user" | "assistant";
 
@@ -24,7 +22,9 @@ interface Message {
   id: string;
   role: Role;
   content: string;
+  mode?: "siddha" | "modern" | "integrated";
   grounded?: boolean;
+  sources?: SourceCitation[];
 }
 
 function PalmLeafIcon({ className = "h-8 w-8" }: { className?: string }) {
@@ -66,6 +66,7 @@ export function ChatShell() {
   const [isLoading, setIsLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
 
@@ -152,7 +153,9 @@ export function ChatShell() {
         id: `a-${Date.now()}`,
         role: "assistant",
         content: data.answer || data.reply || "பதில் பெற முடியவில்லை.",
+        mode: data.mode,
         grounded: Boolean(data.grounded),
+        sources: Array.isArray(data.sources) ? data.sources : [],
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
@@ -470,50 +473,31 @@ export function ChatShell() {
                     <div key={msg.id} className="msg-enter flex items-start gap-3">
                       <PalmLeafIcon className="mt-0.5 h-8 w-8 shrink-0" />
                       <div className="min-w-0 flex-1">
-                        {msg.grounded && (
-                          <div
-                            className="mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-                            style={{
-                              background: "var(--secondary-container)",
-                              color: "var(--on-secondary-container)",
-                            }}
-                          >
-                            <BookOpen className="h-3 w-3" />
-                            Verified Textbook Grounding
-                          </div>
-                        )}
-                        <div className="whitespace-pre-wrap text-[15px] leading-[1.65]">
-                          {msg.content}
-                        </div>
-                        <div className="mt-2.5 flex items-center gap-2">
-                          <button
-                            onClick={() => void handleCopy(msg.id, msg.content)}
-                            className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors hover:bg-black/5"
-                            style={{ color: "var(--text-secondary)" }}
-                          >
-                            {copiedId === msg.id ? (
-                              <>
-                                <Check className="h-3.5 w-3.5" style={{ color: "var(--primary)" }} />
-                                Copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3.5 w-3.5" />
-                                Copy
-                              </>
-                            )}
-                          </button>
-                          {idx === messages.length - 1 && !isLoading && (
-                            <button
-                              onClick={handleRegenerate}
-                              className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors hover:bg-black/5"
-                              style={{ color: "var(--text-secondary)" }}
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              Regenerate
-                            </button>
-                          )}
-                        </div>
+                        <AIResponseRenderer
+                          content={msg.content}
+                          mode={msg.mode}
+                          grounded={msg.grounded}
+                          sources={msg.sources}
+                        />
+                        <ResponseToolbar
+                          copied={copiedId === msg.id}
+                          saved={Boolean(savedIds[msg.id])}
+                          isLast={idx === messages.length - 1}
+                          isLoading={isLoading}
+                          onCopy={() => void handleCopy(msg.id, msg.content)}
+                          onSave={() =>
+                            setSavedIds((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
+                          }
+                          onRegenerate={handleRegenerate}
+                          onTransform={(instruction) => void sendMessage(instruction)}
+                          onShare={() => {
+                            if (typeof navigator !== "undefined" && navigator.share) {
+                              void navigator.share({ title: "SiddhaGPT", text: msg.content });
+                            } else {
+                              void handleCopy(msg.id, msg.content);
+                            }
+                          }}
+                        />
                       </div>
                     </div>
                   ),
