@@ -37,14 +37,55 @@ STOP_WORDS = {
 }
 
 
-async def _retrieve_siddha_context(question: str) -> tuple[str, list[dict]]:
-    """Retrieve matching Siddha book pages from Seemi Cloud PostgreSQL."""
-    if not settings.database_url:
-        return "", []
+async def _expand_search_tokens(question: str) -> list[str]:
+    """Extract search keywords, expanding English/Tanglish terms to Tamil for Siddha book lookup."""
     tokens = [
         t for t in re.findall(r"[\w\u0B80-\u0BFF]{3,}", question)
         if len(t) >= 3 and t.lower() not in STOP_WORDS
     ][:5]
+    if not tokens:
+        return []
+    # If query has Latin characters (English/Tanglish), ask fast Groq model for Tamil equivalents
+    if re.search(r"[A-Za-z]{3,}", question) and settings.groq_api_key:
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {settings.groq_api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": "openai/gpt-oss-20b",
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Convert this Siddha/medical query into 3 to 5 single-word Tamil search keywords "
+                                    "(comma-separated, no explanation): " + question
+                                ),
+                            }
+                        ],
+                        "temperature": 0.0,
+                        "max_tokens": 60,
+                    },
+                )
+                if resp.status_code == 200:
+                    raw = resp.json()["choices"][0]["message"]["content"]
+                    tamil_tokens = [
+                        t.strip() for t in re.findall(r"[\u0B80-\u0BFF]{2,}", raw)
+                    ][:5]
+                    tokens = list(dict.fromkeys(tamil_tokens + tokens))[:6]
+        except Exception:
+            pass
+    return tokens
+
+
+async def _retrieve_siddha_context(question: str) -> tuple[str, list[dict]]:
+    """Retrieve matching Siddha book pages from Seemi Cloud PostgreSQL."""
+    if not settings.database_url:
+        return "", []
+    tokens = await _expand_search_tokens(question)
     if not tokens:
         return "", []
     try:
