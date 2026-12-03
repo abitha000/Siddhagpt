@@ -1,12 +1,11 @@
 import json
 import logging
-import re
 
 import httpx
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.config import settings
-from app.db import fetch_all
+from app.core.rag import retrieve_hybrid
 from app.schemas.chat import ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
@@ -213,7 +212,8 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
             detail="No AI provider is configured. Add GROQ_API_KEY, CLOUDFLARE_API_KEY, or GEMINI_API_KEY.",
         )
 
-    rag_context, sources = await _retrieve_siddha_context(payload.question)
+    retrieval = await retrieve_hybrid(payload.question)
+    rag_context, sources = retrieval.context, retrieval.sources
     messages = _build_messages(payload, rag_context=rag_context)
     last_error = "All AI providers failed."
 
