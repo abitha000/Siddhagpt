@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const upstream = await fetch(new URL("/v1/chat", API_BASE_URL), {
+    const upstream = await fetch(`${API_BASE_URL.replace(/\/$/, "")}/v1/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
