@@ -16,7 +16,7 @@ class RetrievalResult:
     failure_stage: str | None = None
 
 
-async def retrieve_hybrid(question: str, limit: int = 5) -> RetrievalResult:
+async def retrieve_hybrid(question: str, limit: int = 2) -> RetrievalResult:
     interp = await interpret_query(question)
     if not settings.database_url:
         return RetrievalResult(context="", sources=[], interpretation=interp, failure_stage="DATABASE_NOT_CONFIGURED")
@@ -39,7 +39,7 @@ async def retrieve_hybrid(question: str, limit: int = 5) -> RetrievalResult:
             f"""
             SELECT ks.title,
                    kp.page_number,
-                   LEFT(COALESCE(kp.final_text, kp.extracted_text), 950) AS snippet,
+                   LEFT(COALESCE(kp.final_text, kp.extracted_text), 500) AS snippet,
                    ({score_expr}) AS match_score
             FROM knowledge_pages kp
             JOIN knowledge_source_versions ksv ON ksv.id = kp.source_version_id
