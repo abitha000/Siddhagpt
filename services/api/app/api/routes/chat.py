@@ -22,8 +22,7 @@ STRICT GROUNDING & SOURCE POLICY:
 - Do not present individualized diagnosis, prescriptions, or treatment instructions.
 
 RESPONSE FORMAT:
-Return only a valid JSON object with keys:
-{"mode":"siddha|modern|integrated","answer":"complete student-facing answer","sources":[]}
+Respond directly in clean, well-structured Markdown (headings, bullet points, bold terms). Do NOT wrap your response in JSON.
 """
 
 
@@ -123,7 +122,7 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
                 "model": model,
                 "messages": messages,
                 "temperature": 0.2,
-                "max_tokens": 900,
+                "max_tokens": 1800,
             }
             try:
                 response = await client.post(
