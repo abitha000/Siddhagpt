@@ -32,7 +32,11 @@ function PalmLeafIcon({ className = "h-8 w-8" }: { className?: string }) {
     <img
       src="/palm-leaf-icon.png"
       alt="SiddhaGPT"
-      className={`object-contain ${className}`}
+      width={80}
+      height={80}
+      loading="eager"
+      decoding="sync"
+      className={`object-contain select-none ${className}`}
     />
   );
 }
