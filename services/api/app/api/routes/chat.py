@@ -129,6 +129,12 @@ def _get_agent_chain(payload: ChatRequest) -> list[tuple[str, str, str, str]]:
             settings.groq_api_key,
             settings.groq_model,
         )
+        agents["groq_fast"] = (
+            "groq_fast",
+            "https://api.groq.com/openai/v1",
+            settings.groq_api_key,
+            "openai/gpt-oss-20b",
+        )
     if settings.cloudflare_api_key and settings.cloudflare_account_id:
         agents["cloudflare"] = (
             "cloudflare",
@@ -145,7 +151,11 @@ def _get_agent_chain(payload: ChatRequest) -> list[tuple[str, str, str, str]]:
         )
 
     is_difficult = payload.answer_format in {"10-mark", "research"} or len(payload.question) > 220
-    order = ["gemini", "groq", "cloudflare"] if is_difficult else ["groq", "cloudflare", "gemini"]
+    order = (
+        ["gemini", "groq", "groq_fast", "cloudflare"]
+        if is_difficult
+        else ["groq", "groq_fast", "cloudflare", "gemini"]
+    )
     chain = [agents[name] for name in order if name in agents]
 
     if not chain and settings.model_api_key and settings.model_name:
