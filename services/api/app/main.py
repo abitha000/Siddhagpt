@@ -42,6 +42,7 @@ async def health() -> dict[str, str]:
 
 
 @app.get("/health/database")
+@app.get("/api/health/database")
 async def database_health() -> dict[str, str]:
     if not settings.database_url:
         from fastapi import HTTPException
