@@ -133,10 +133,10 @@ export function ChatShell() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          message: text,
-          language: "auto",
-          perspective: "auto",
-          history: nextMessages.slice(-8).map((m) => ({
+          question: text,
+          language: "ta-en",
+          answer_format: "auto",
+          history: nextMessages.slice(-4).map((m) => ({
             role: m.role,
             content: m.content,
           })),
