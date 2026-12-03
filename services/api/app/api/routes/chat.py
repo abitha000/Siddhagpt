@@ -124,7 +124,6 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
                 "messages": messages,
                 "temperature": 0.2,
                 "max_tokens": 900,
-                "response_format": {"type": "json_object"},
             }
             try:
                 response = await client.post(
