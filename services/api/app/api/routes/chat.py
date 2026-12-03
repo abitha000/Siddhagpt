@@ -1,10 +1,12 @@
 import json
 import logging
+import re
 
 import httpx
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.config import settings
+from app.db import fetch_all
 from app.schemas.chat import ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
@@ -28,7 +30,42 @@ Respond directly in clean, well-structured Markdown (headings, bullet points, bo
 """
 
 
-def _build_messages(payload: ChatRequest) -> list[dict[str, str]]:
+async def _retrieve_siddha_context(question: str) -> tuple[str, list[dict]]:
+    """Retrieve matching Siddha book pages from Seemi Cloud PostgreSQL."""
+    if not settings.database_url:
+        return "", []
+    tokens = [t for t in re.findall(r"[\w\u0B80-\u0BFF]{3,}", question) if len(t) >= 3][:5]
+    if not tokens:
+        return "", []
+    try:
+        conditions = " OR ".join(["COALESCE(kp.final_text, kp.extracted_text) ILIKE %s" for _ in tokens])
+        params = tuple(f"%{t}%" for t in tokens)
+        rows = await fetch_all(
+            f"""
+            SELECT ks.title, kp.page_number, LEFT(COALESCE(kp.final_text, kp.extracted_text), 900)
+            FROM knowledge_pages kp
+            JOIN knowledge_source_versions ksv ON ksv.id = kp.source_version_id
+            JOIN knowledge_sources ks ON ks.id = ksv.source_id
+            WHERE COALESCE(kp.final_text, kp.extracted_text) IS NOT NULL
+              AND ({conditions})
+            LIMIT 4
+            """,
+            params,
+        )
+        if not rows:
+            return "", []
+        context_parts = []
+        sources = []
+        for title, page_num, snippet in rows:
+            context_parts.append(f"[Book: {title}, Page {page_num}]\n{snippet}")
+            sources.append({"title": title, "page": page_num})
+        return "\n\n---\n\n".join(context_parts), sources
+    except Exception as exc:
+        logger.warning("RAG retrieval skipped: %s", type(exc).__name__)
+        return "", []
+
+
+def _build_messages(payload: ChatRequest, rag_context: str = "") -> list[dict[str, str]]:
     messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
     # Bound history to last 4 messages to minimize token & RPM usage on free tiers.
     for item in payload.history[-4:]:
@@ -45,10 +82,11 @@ def _build_messages(payload: ChatRequest) -> list[dict[str, str]]:
         "en": "Respond in English.",
         "ta-en": "Strictly match the language of the student's message (English -> English only; Tamil -> Tamil; Tanglish -> Tanglish).",
     }[payload.language]
+    ctx_block = f"\n\nVERIFIED SIDDHA BOOK CONTEXT:\n{rag_context}" if rag_context else "\n\nVERIFIED SIDDHA BOOK CONTEXT: None found."
     messages.append(
         {
             "role": "user",
-            "content": f"{language_hint}\n{format_hint}\n\nStudent question:\n{payload.question}",
+            "content": f"{language_hint}\n{format_hint}{ctx_block}\n\nStudent question:\n{payload.question}",
         }
     )
     return messages
@@ -114,7 +152,8 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
             detail="No AI provider is configured. Add GROQ_API_KEY, CLOUDFLARE_API_KEY, or GEMINI_API_KEY.",
         )
 
-    messages = _build_messages(payload)
+    rag_context, sources = await _retrieve_siddha_context(payload.question)
+    messages = _build_messages(payload, rag_context=rag_context)
     last_error = "All AI providers failed."
 
     async with httpx.AsyncClient(timeout=settings.model_timeout_seconds) as client:
@@ -139,7 +178,12 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
                 provider_data = response.json()
                 content = provider_data["choices"][0]["message"]["content"]
                 mode, answer = _parse_model_content(content)
-                return ChatResponse(mode=mode, answer=answer, grounded=False, sources=[])
+                return ChatResponse(
+                    mode=mode,
+                    answer=answer,
+                    grounded=bool(sources),
+                    sources=sources,
+                )
             except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
                 last_error = f"{name}: {type(exc).__name__}"
                 logger.warning("Agent %s failed (%s), trying next fallback.", name, last_error)
