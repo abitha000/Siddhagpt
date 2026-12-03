@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     model_name: str = ""
     model_timeout_seconds: float = 60.0
 
+    # 3-Agent Sequential Fallback (Groq -> Cloudflare -> Gemini)
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+    cloudflare_account_id: str = ""
+    cloudflare_api_key: str = ""
+    cloudflare_model: str = "@cf/meta/llama-3.1-8b-instruct"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
