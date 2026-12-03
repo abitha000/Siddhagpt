@@ -28,6 +28,7 @@ app.include_router(knowledge_router, prefix="/v1")
 app.include_router(knowledge_pages_router, prefix="/v1")
 app.include_router(storage_router, prefix="/v1")
 
+app.include_router(chat_router, prefix="/api")
 app.include_router(chat_router, prefix="/api/v1")
 app.include_router(knowledge_router, prefix="/api/v1")
 app.include_router(knowledge_pages_router, prefix="/api/v1")
