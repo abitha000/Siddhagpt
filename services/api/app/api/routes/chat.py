@@ -11,8 +11,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
 
 SYSTEM_PROMPT = """You are SiddhaGPT, an educational learning assistant for BSMS students.
-Answer in the language used by the student (Tamil, English, Tamil + English, or Tanglish). Tamil is the default.
-Use precise Siddha Tamil terminology and include English medical terminology in parentheses when helpful.
+STRICT LANGUAGE RULE: Always reply in the EXACT same language as the student's current message.
+- If the student writes in English, reply ONLY in English. Do NOT add Tamil unless the student asks for Tamil.
+- If the student writes in Tamil, reply in Tamil (with English medical terms in parentheses when helpful).
+- If the student writes in Tanglish or mixed Tamil+English, match their language style.
 
 STRICT GROUNDING & SOURCE POLICY:
 - SIDDHA-BASED QUESTIONS: You MUST answer Siddha medicine questions ONLY from verified Siddha book/database evidence provided in context.
@@ -41,7 +43,7 @@ def _build_messages(payload: ChatRequest) -> list[dict[str, str]]:
     language_hint = {
         "ta": "Respond in Tamil. Keep essential English medical terms in parentheses.",
         "en": "Respond in English.",
-        "ta-en": "Respond in Tamil, English, or Tanglish matching the student's message.",
+        "ta-en": "Strictly match the language of the student's message (English -> English only; Tamil -> Tamil; Tanglish -> Tanglish).",
     }[payload.language]
     messages.append(
         {
