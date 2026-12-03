@@ -1,7 +1,8 @@
+import asyncio
 import logging
 import re
 
-from psycopg import AsyncConnection
+import psycopg
 
 from app.core.config import settings
 
@@ -17,22 +18,30 @@ def _safe_error(exc: Exception) -> str:
     return message[:240]
 
 
-async def fetch_one(query: str, params: tuple = ()) -> tuple | None:
+def _sync_fetch_one(query: str, params: tuple = ()) -> tuple | None:
     if not settings.database_url:
         raise RuntimeError("DATABASE_URL is not configured.")
-    async with await AsyncConnection.connect(settings.database_url, connect_timeout=8) as connection:
-        async with connection.cursor() as cursor:
-            await cursor.execute(query, params)
-            return await cursor.fetchone()
+    with psycopg.connect(settings.database_url, connect_timeout=8) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query, params)
+            return cursor.fetchone()
+
+
+def _sync_fetch_all(query: str, params: tuple = ()) -> list[tuple]:
+    if not settings.database_url:
+        raise RuntimeError("DATABASE_URL is not configured.")
+    with psycopg.connect(settings.database_url, connect_timeout=8) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query, params)
+            return cursor.fetchall()
+
+
+async def fetch_one(query: str, params: tuple = ()) -> tuple | None:
+    return await asyncio.to_thread(_sync_fetch_one, query, params)
 
 
 async def fetch_all(query: str, params: tuple = ()) -> list[tuple]:
-    if not settings.database_url:
-        raise RuntimeError("DATABASE_URL is not configured.")
-    async with await AsyncConnection.connect(settings.database_url, connect_timeout=8) as connection:
-        async with connection.cursor() as cursor:
-            await cursor.execute(query, params)
-            return await cursor.fetchall()
+    return await asyncio.to_thread(_sync_fetch_all, query, params)
 
 
 async def database_is_ready() -> bool:
