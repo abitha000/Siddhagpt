@@ -1,4 +1,5 @@
 import json
+import logging
 
 import httpx
 from fastapi import APIRouter, HTTPException, status
@@ -6,48 +7,33 @@ from fastapi import APIRouter, HTTPException, status
 from app.core.config import settings
 from app.schemas.chat import ChatRequest, ChatResponse
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
 
 SYSTEM_PROMPT = """You are SiddhaGPT, an educational learning assistant for BSMS students.
-Answer primarily in the language requested by the student. Tamil is the default.
-Use precise Siddha Tamil terminology and include English medical terminology in parentheses
-when it improves clarity.
+Answer in the language used by the student (Tamil, English, Tamil + English, or Tanglish). Tamil is the default.
+Use precise Siddha Tamil terminology and include English medical terminology in parentheses when helpful.
 
-AUTOMATIC PERSPECTIVE:
-- Infer the perspective from the student's actual wording and the conversation context.
-- If they explicitly ask for a modern, biomedical, contemporary, clinical, or modern medical
-  perspective, answer from that perspective and set mode to "modern".
-- If they ask for classical Siddha concepts, texts, principles, or Siddha explanation, set mode
-  to "siddha".
-- If they ask for comparison, correlation, both systems, or an integrated explanation, set mode
-  to "integrated".
-- If they do not specify, default to a Siddha educational explanation and add modern correlation
-  only when it is useful and clearly distinguishable.
-- Never ask the student to select a mode or use command syntax.
-
-ACADEMIC INTEGRITY:
-- Do not invent textbook references, authors, editions, page numbers, quotations, research papers,
-  clinical trials, or source citations.
-- No Siddha textbook retrieval corpus is connected yet. Do not claim that an answer is grounded
-  in Siddha textbooks. If asked for a source-specific statement that you cannot verify, say so.
-- Separate established information from interpretation and uncertainty.
+STRICT GROUNDING & SOURCE POLICY:
+- SIDDHA-BASED QUESTIONS: You MUST answer Siddha medicine questions ONLY from verified Siddha book/database evidence provided in context.
+- If no verified Siddha textbook evidence is provided in context for a Siddha question, DO NOT generate an answer from online or general model memory. Instead, clearly state (in the student's language) that no verified Siddha textbook evidence is currently in the database for that topic.
+- MODERN / ALLOPATHIC QUESTIONS: Only when the student explicitly asks for a modern/allopathic medical explanation or a modern comparison, you may answer the modern/allopathic part using general medical knowledge, while keeping any Siddha part strictly grounded in database evidence.
+- Never invent textbook references, authors, editions, page numbers, or citations.
 - Do not present individualized diagnosis, prescriptions, or treatment instructions.
-- This is educational support, not a substitute for a qualified clinician.
 
 RESPONSE FORMAT:
 Return only a valid JSON object with keys:
 {"mode":"siddha|modern|integrated","answer":"complete student-facing answer","sources":[]}
-The sources array must remain empty unless actual verified source records are provided in context.
-Adapt depth to the question. If a student requests a 5-mark or 10-mark answer, structure it
-accordingly. Use readable headings and numbered points where academically appropriate.
 """
+
 
 def _build_messages(payload: ChatRequest) -> list[dict[str, str]]:
     messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for item in payload.history:
+    # Bound history to last 4 messages to minimize token & RPM usage on free tiers.
+    for item in payload.history[-4:]:
         messages.append({"role": item.role, "content": item.content})
     format_hint = {
-        "auto": "Choose an appropriate answer structure based on the question.",
+        "auto": "Be concise and clear.",
         "short": "Give a concise answer.",
         "5-mark": "Write an exam-ready 5-mark answer.",
         "10-mark": "Write a detailed, exam-ready 10-mark answer.",
@@ -56,12 +42,14 @@ def _build_messages(payload: ChatRequest) -> list[dict[str, str]]:
     language_hint = {
         "ta": "Respond in Tamil. Keep essential English medical terms in parentheses.",
         "en": "Respond in English.",
-        "ta-en": "Respond in Tamil with relevant English medical terminology.",
+        "ta-en": "Respond in Tamil, English, or Tanglish matching the student's message.",
     }[payload.language]
-    messages.append({
-        "role": "user",
-        "content": f"{language_hint}\n{format_hint}\n\nStudent question:\n{payload.question}",
-    })
+    messages.append(
+        {
+            "role": "user",
+            "content": f"{language_hint}\n{format_hint}\n\nStudent question:\n{payload.question}",
+        }
+    )
     return messages
 
 
@@ -76,58 +64,88 @@ def _parse_model_content(content: str) -> tuple[str, str]:
             raise ValueError("Model returned an empty answer.")
         return mode, answer.strip()
     except (json.JSONDecodeError, AttributeError, ValueError):
-        # Keep a usable response if a compatible model ignores JSON mode.
         if not content.strip():
             raise ValueError("Model returned an empty response.")
         return "siddha", content.strip()
 
 
+def _get_agent_chain(payload: ChatRequest) -> list[tuple[str, str, str, str]]:
+    """Return ordered (name, base_url, api_key, model) list for sequential fallback."""
+    agents: dict[str, tuple[str, str, str, str]] = {}
+
+    if settings.groq_api_key:
+        agents["groq"] = (
+            "groq",
+            "https://api.groq.com/openai/v1",
+            settings.groq_api_key,
+            settings.groq_model,
+        )
+    if settings.cloudflare_api_key and settings.cloudflare_account_id:
+        agents["cloudflare"] = (
+            "cloudflare",
+            f"https://api.cloudflare.com/client/v4/accounts/{settings.cloudflare_account_id}/ai/v1",
+            settings.cloudflare_api_key,
+            settings.cloudflare_model,
+        )
+    if settings.gemini_api_key:
+        agents["gemini"] = (
+            "gemini",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            settings.gemini_api_key,
+            settings.gemini_model,
+        )
+
+    is_difficult = payload.answer_format in {"10-mark", "research"} or len(payload.question) > 220
+    order = ["gemini", "groq", "cloudflare"] if is_difficult else ["groq", "cloudflare", "gemini"]
+    chain = [agents[name] for name in order if name in agents]
+
+    if not chain and settings.model_api_key and settings.model_name:
+        chain.append(("custom", settings.model_base_url, settings.model_api_key, settings.model_name))
+    return chain
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
-    if settings.model_provider.lower() not in {"openai", "openai-compatible"}:
+    chain = _get_agent_chain(payload)
+    if not chain:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Configure MODEL_PROVIDER=openai-compatible to enable AI answers.",
-        )
-    if not (settings.model_api_key and settings.model_name):
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The AI provider is not configured. Add the server-side model key and model name.",
+            detail="No AI provider is configured. Add GROQ_API_KEY, CLOUDFLARE_API_KEY, or GEMINI_API_KEY.",
         )
 
-    endpoint = settings.model_base_url.rstrip("/") + "/chat/completions"
-    request_body = {
-        "model": settings.model_name,
-        "messages": _build_messages(payload),
-        "temperature": 0.2,
-        "response_format": {"type": "json_object"},
-    }
+    messages = _build_messages(payload)
+    last_error = "All AI providers failed."
 
-    try:
-        async with httpx.AsyncClient(timeout=settings.model_timeout_seconds) as client:
-            response = await client.post(
-                endpoint,
-                headers={
-                    "Authorization": f"Bearer {settings.model_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=request_body,
-            )
-            response.raise_for_status()
-            provider_data = response.json()
-            content = provider_data["choices"][0]["message"]["content"]
-            mode, answer = _parse_model_content(content)
-    except httpx.TimeoutException as exc:
-        raise HTTPException(status_code=504, detail="The AI provider took too long to respond.") from exc
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="The AI provider rejected the request. Check the configured model and provider settings.",
-        ) from exc
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="The AI provider returned an invalid response. Check provider compatibility.",
-        ) from exc
+    async with httpx.AsyncClient(timeout=settings.model_timeout_seconds) as client:
+        for name, base_url, api_key, model in chain:
+            endpoint = base_url.rstrip("/") + "/chat/completions"
+            request_body = {
+                "model": model,
+                "messages": messages,
+                "temperature": 0.2,
+                "max_tokens": 900,
+                "response_format": {"type": "json_object"},
+            }
+            try:
+                response = await client.post(
+                    endpoint,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=request_body,
+                )
+                response.raise_for_status()
+                provider_data = response.json()
+                content = provider_data["choices"][0]["message"]["content"]
+                mode, answer = _parse_model_content(content)
+                return ChatResponse(mode=mode, answer=answer, grounded=False, sources=[])
+            except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+                last_error = f"{name}: {type(exc).__name__}"
+                logger.warning("Agent %s failed (%s), trying next fallback.", name, last_error)
+                continue
 
-    return ChatResponse(answer=answer, mode=mode, grounded=False, sources=[])
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=f"AI providers are temporarily unavailable ({last_error}).",
+    )
