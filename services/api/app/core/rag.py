@@ -25,6 +25,15 @@ async def retrieve_hybrid(question: str, limit: int = 2) -> RetrievalResult:
     if not tokens:
         return RetrievalResult(context="", sources=[], interpretation=interp, failure_stage="TANGLISH_NORMALIZATION_FAILED")
 
+    # Add 4-char Tamil root prefixes to handle Tamil sandhi/suffixes (e.g. கருப்பைக் -> கருப்)
+    expanded_tokens = list(tokens)
+    for t in tokens:
+        if len(t) >= 5 and any("\u0B80" <= ch <= "\u0BFF" for ch in t):
+            prefix = t[:4]
+            if prefix not in expanded_tokens:
+                expanded_tokens.append(prefix)
+    tokens = expanded_tokens[:12]
+
     try:
         # Score pages by how many search tokens match in text or book title
         score_expr = " + ".join(
