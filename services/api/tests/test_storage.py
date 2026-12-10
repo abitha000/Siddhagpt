@@ -33,7 +33,7 @@ def test_storage_download_url_success(monkeypatch) -> None:
 
     response = client.post(
         "/v1/storage/download-url",
-        headers={"x-admin-key": "test-admin-secret"},
+        headers={"x-admin-api-key": "test-admin-secret"},
         json={"object_key": "textbooks/varmam.pdf"},
     )
     assert response.status_code == 200
@@ -46,7 +46,7 @@ def test_storage_rejects_path_traversal(monkeypatch) -> None:
     monkeypatch.setattr(settings, "admin_api_key", "test-admin-secret")
     response = client.post(
         "/v1/storage/download-url",
-        headers={"x-admin-key": "test-admin-secret"},
+        headers={"x-admin-api-key": "test-admin-secret"},
         json={"object_key": "../secret.pdf"},
     )
     assert response.status_code == 422
