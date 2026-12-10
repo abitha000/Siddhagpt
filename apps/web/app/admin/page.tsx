@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { BookOpen, LockKeyhole, RefreshCw, ShieldCheck, UploadCloud, LogOut, AlertCircle, CheckCircle2 } from "lucide-react";
 
 type Book = { object_key: string; file_name: string; size_bytes: number; last_modified?: string | null };
-type ImportResult = { title: string; page_count: number; pages_saved: number; pages_with_selectable_text: number; pages_requiring_ocr: number; source_id: string };\ntype ImportProgress = { title: string; pages_done: number; pages_total: number; status: string };
+type ImportResult = { title: string; page_count: number; pages_saved: number; pages_with_selectable_text: number; pages_requiring_ocr: number; source_id: string };
+type ImportProgress = { title: string; pages_done: number; pages_total: number; status: string };
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -20,7 +21,8 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [results, setResults] = useState<ImportResult[]>([]);\n  const [progress, setProgress] = useState<ImportProgress | null>(null);
+  const [results, setResults] = useState<ImportResult[]>([]);
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
 
   const loadBooks = useCallback(async () => {
     setLoading(true); setError("");
@@ -81,8 +83,8 @@ export default function AdminPage() {
           title: statusData.title || job.title || object_key,
           page_count: statusData.pages_total || job.page_count || 0,
           pages_saved: statusData.pages_done || 0,
-          pages_with_selectable_text: 0,
-          pages_requiring_ocr: 0,
+          pages_with_selectable_text: statusData.pages_with_selectable_text || 0,
+          pages_requiring_ocr: statusData.pages_requiring_ocr || 0,
           source_id: statusData.source_version_id || job.job_id,
         });
         setResults([...completed]);
