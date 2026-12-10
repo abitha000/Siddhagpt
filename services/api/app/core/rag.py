@@ -32,7 +32,7 @@ async def retrieve_hybrid(question: str, limit: int = 2) -> RetrievalResult:
             prefix = t[:4]
             if prefix not in expanded_tokens:
                 expanded_tokens.append(prefix)
-    tokens = expanded_tokens[:12]
+    tokens = expanded_tokens[:6]
 
     try:
         # Score pages by how many search tokens match in text or book title
