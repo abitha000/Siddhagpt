@@ -212,20 +212,21 @@ async def _call_gemini_native(
     """Call official Gemini Developer API using x-goog-api-key (supports AQ.-prefixed keys)."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     system_parts = [m["content"] for m in messages if m["role"] == "system"]
-    contents = [
-        {
-            "role": "model" if m["role"] == "assistant" else "user",
-            "parts": [{"text": m["content"]}],
-        }
-        for m in messages
-        if m["role"] != "system"
-    ]
+    contents = []
+    if system_parts:
+        contents.append({"role": "user", "parts": [{"text": "\n\n".join(system_parts)}]})
+    for m in messages:
+        if m["role"] != "system":
+            contents.append(
+                {
+                    "role": "model" if m["role"] == "assistant" else "user",
+                    "parts": [{"text": m["content"]}],
+                }
+            )
     body: dict = {
         "contents": contents,
         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1800},
     }
-    if system_parts:
-        body["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
 
     resp = await client.post(
         url,
