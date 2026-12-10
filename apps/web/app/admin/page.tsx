@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BookOpen, LockKeyhole, RefreshCw, ShieldCheck, UploadCloud, LogOut, AlertCircle, CheckCircle2 } from "lucide-react";
 
 type Book = { object_key: string; file_name: string; size_bytes: number; last_modified?: string | null };
-type ImportResult = { title: string; page_count: number; pages_saved: number; pages_with_selectable_text: number; pages_requiring_ocr: number; source_id: string };
+type ImportResult = { title: string; page_count: number; pages_saved: number; pages_with_selectable_text: number; pages_requiring_ocr: number; source_id: string };\ntype ImportProgress = { title: string; pages_done: number; pages_total: number; status: string };
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -20,7 +20,7 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [results, setResults] = useState<ImportResult[]>([]);
+  const [results, setResults] = useState<ImportResult[]>([]);\n  const [progress, setProgress] = useState<ImportProgress | null>(null);
 
   const loadBooks = useCallback(async () => {
     setLoading(true); setError("");
@@ -49,23 +49,50 @@ export default function AdminPage() {
 
   async function importSelected() {
     if (!selected.length) return;
-    setBusy(true); setError(""); setNotice(""); setResults([]);
+    setBusy(true); setError(""); setNotice(""); setResults([]); setProgress(null);
     const completed: ImportResult[] = [];
     try {
       for (const object_key of selected) {
-        const response = await fetch("/admin/api/books", {
+        const startResponse = await fetch("/admin/api/books", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ object_key, rights_status: "unknown" }),
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || data.error || `Import failed for ${object_key}`);
-        completed.push(data);
+        const job = await startResponse.json();
+        if (!startResponse.ok || !job.job_id) throw new Error(job.detail || job.error || `Could not start import for ${object_key}`);
+        setProgress({ title: job.title || object_key, pages_done: 0, pages_total: job.page_count || 0, status: "queued" });
+
+        let state = "queued";
+        while (state !== "completed") {
+          const response = await fetch("/admin/api/books", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ job_id: job.job_id, action: "process" }),
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || data.error || `Import failed for ${object_key}`);
+          state = data.status;
+          setProgress({ title: data.title || job.title || object_key, pages_done: data.pages_done || 0, pages_total: data.pages_total || job.page_count || 0, status: state });
+          if (state === "failed") throw new Error(data.error || "The import job failed.");
+        }
+
+        const statusResponse = await fetch(`/admin/api/books?job_id=${encodeURIComponent(job.job_id)}`, { cache: "no-store" });
+        const statusData = await statusResponse.json();
+        if (!statusResponse.ok) throw new Error(statusData.error || "Could not verify completed import.");
+        completed.push({
+          title: statusData.title || job.title || object_key,
+          page_count: statusData.pages_total || job.page_count || 0,
+          pages_saved: statusData.pages_done || 0,
+          pages_with_selectable_text: 0,
+          pages_requiring_ocr: 0,
+          source_id: statusData.source_version_id || job.job_id,
+        });
         setResults([...completed]);
+        setProgress(null);
       }
       setNotice(`Imported ${completed.length} book(s). Original B2 files were not changed.`);
       setSelected([]);
-    } catch (e) { setError(e instanceof Error ? e.message : "Import failed."); }
-    finally { setBusy(false); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Import failed.");
+    } finally { setBusy(false); }
   }
 
   async function logout() {
@@ -113,6 +140,11 @@ export default function AdminPage() {
               <span className="shrink-0 text-xs" style={{ color: "#aab8ad" }}>{formatSize(book.size_bytes)}</span>
             </label>)}
           </div>
+          {progress && <div className="mt-4 rounded-xl border p-4" style={{ borderColor: "#496b52", background: "#111b14" }}>
+            <div className="flex items-center justify-between gap-3 text-sm"><span className="font-medium">{progress.title}</span><span style={{ color: "#b9edc7" }}>{progress.pages_done} / {progress.pages_total} pages</span></div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full" style={{ background: "#29372d" }}><div className="h-full rounded-full transition-all" style={{ width: `${progress.pages_total ? Math.round(progress.pages_done / progress.pages_total * 100) : 0}%`, background: "#9fe0b6" }}/></div>
+            <p className="mt-2 text-xs" style={{ color: "#aab8ad" }}>Processing in resumable batches. Keep this admin page open until the import completes.</p>
+          </div>}
           <div className="mt-5 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "#2b382f" }}>
             <p className="text-xs" style={{ color: "#aab8ad" }}>{selected.length} selected · Existing B2 objects stay untouched</p>
             <button onClick={() => void importSelected()} disabled={busy || selected.length === 0} className="flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold disabled:opacity-40" style={{ background: "#a7e0b8", color: "#102116" }}><UploadCloud size={17}/>{busy ? "Importing…" : "Import selected books"}</button>
