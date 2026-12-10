@@ -54,6 +54,7 @@ async def database_health() -> dict[str, str]:
 
 
 @app.get("/health/storage")
+@app.get("/api/health/storage")
 async def storage_health() -> dict[str, str]:
     if not b2_is_configured():
         from fastapi import HTTPException
