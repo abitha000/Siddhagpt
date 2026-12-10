@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   const key = process.env.ADMIN_API_KEY;
   if (!key) return NextResponse.json({ error: "Backend admin key is not configured." }, { status: 503 });
   try {
-    const response = await fetch(new URL("/v1/knowledge/b2-objects", API_BASE_URL), {
+    const response = await fetch(new URL("/api/v1/knowledge/b2-objects", API_BASE_URL), {
       headers: { "x-admin-api-key": key }, cache: "no-store",
     });
     const data = await response.json().catch(() => ({}));
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Select a valid PDF object." }, { status: 400 });
   }
   try {
-    const response = await fetch(new URL("/v1/knowledge/import-b2", API_BASE_URL), {
+    const response = await fetch(new URL("/api/v1/knowledge/import-b2", API_BASE_URL), {
       method: "POST",
       headers: { "content-type": "application/json", "x-admin-api-key": key },
       body: JSON.stringify({
