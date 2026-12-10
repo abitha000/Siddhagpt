@@ -260,7 +260,7 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
     messages = _build_messages(payload, rag_context=rag_context)
     last_error = "All AI providers failed."
 
-    async with httpx.AsyncClient(timeout=settings.model_timeout_seconds) as client:
+    async with httpx.AsyncClient(timeout=8.0) as client:
         for name, base_url, api_key, model in chain:
             endpoint = base_url.rstrip("/") + "/chat/completions"
             request_body = {
