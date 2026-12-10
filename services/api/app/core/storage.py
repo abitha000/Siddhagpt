@@ -37,6 +37,30 @@ def _get_s3_client():
     return boto3.client(**kwargs)
 
 
+def list_pdf_objects() -> list[dict]:
+    """List PDF objects in the configured bucket without exposing credentials or URLs."""
+    client = _get_s3_client()
+    paginator = client.get_paginator("list_objects_v2")
+    objects: list[dict] = []
+    for page in paginator.paginate(Bucket=settings.b2_bucket_name):
+        for item in page.get("Contents", []):
+            key = item.get("Key", "")
+            if key.lower().endswith(".pdf"):
+                objects.append({
+                    "object_key": key,
+                    "file_name": key.rsplit("/", 1)[-1],
+                    "size_bytes": int(item.get("Size", 0)),
+                    "last_modified": item.get("LastModified").isoformat() if item.get("LastModified") else None,
+                    "etag": str(item.get("ETag", "")).strip('"'),
+                })
+    return objects
+
+
+def download_object_bytes(object_key: str) -> bytes:
+    response = _get_s3_client().get_object(Bucket=settings.b2_bucket_name, Key=object_key)
+    return response["Body"].read()
+
+
 def generate_download_url(object_key: str, expires_in: int = 3600) -> str:
     client = _get_s3_client()
     return client.generate_presigned_url(
