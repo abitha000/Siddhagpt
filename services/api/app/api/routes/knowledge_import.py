@@ -8,6 +8,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 from pypdf import PdfReader
+from psycopg.types.json import Jsonb
 
 from app.core.admin_auth import require_admin
 from app.core.storage import download_object_bytes, list_pdf_objects
@@ -146,7 +147,7 @@ async def import_existing_b2_pdf(payload: B2ImportRequest) -> dict:
                 RETURNING id
                 """,
                 (version_id, page_number, page_text or None, review_status,
-                 {"text_extracted": bool(page_text), "requires_ocr": not bool(page_text)}),
+                 Jsonb({"text_extracted": bool(page_text), "requires_ocr": not bool(page_text)})),
             )
             imported += 1
             text_pages += bool(page_text)
