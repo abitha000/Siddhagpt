@@ -150,7 +150,7 @@ export function ChatShell() {
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || "Unable to reach SiddhaGPT right now.");
+        throw new Error(data.detail || data.error || "Unable to reach SiddhaGPT right now.");
       }
 
       const assistantMsg: Message = {
