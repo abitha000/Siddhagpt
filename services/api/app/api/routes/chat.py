@@ -203,6 +203,49 @@ def _get_agent_chain(payload: ChatRequest) -> list[tuple[str, str, str, str]]:
     return chain
 
 
+async def _call_gemini_native(
+    client: httpx.AsyncClient,
+    api_key: str,
+    model: str,
+    messages: list[dict[str, str]],
+) -> str:
+    """Call official Gemini Developer API using x-goog-api-key (supports AQ.-prefixed keys)."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    system_parts = [m["content"] for m in messages if m["role"] == "system"]
+    contents = [
+        {
+            "role": "model" if m["role"] == "assistant" else "user",
+            "parts": [{"text": m["content"]}],
+        }
+        for m in messages
+        if m["role"] != "system"
+    ]
+    body: dict = {
+        "contents": contents,
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1800},
+    }
+    if system_parts:
+        body["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
+
+    resp = await client.post(
+        url,
+        headers={
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json",
+        },
+        json=body,
+    )
+    if resp.status_code in (401, 403):
+        raise httpx.HTTPStatusError(
+            f"Gemini authentication failed (HTTP {resp.status_code})",
+            request=resp.request,
+            response=resp,
+        )
+    resp.raise_for_status()
+    data = resp.json()
+    return data["candidates"][0]["content"]["parts"][0]["text"]
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
     chain = _get_agent_chain(payload)
@@ -227,17 +270,20 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
                 "max_tokens": 1800,
             }
             try:
-                response = await client.post(
-                    endpoint,
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json=request_body,
-                )
-                response.raise_for_status()
-                provider_data = response.json()
-                content = provider_data["choices"][0]["message"]["content"]
+                if name == "gemini":
+                    content = await _call_gemini_native(client, api_key, model, messages)
+                else:
+                    response = await client.post(
+                        endpoint,
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json=request_body,
+                    )
+                    response.raise_for_status()
+                    provider_data = response.json()
+                    content = provider_data["choices"][0]["message"]["content"]
                 mode, answer = _parse_model_content(content)
                 return ChatResponse(
                     mode=mode,
