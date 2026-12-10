@@ -3,9 +3,10 @@ import hashlib
 import io
 import logging
 from pathlib import PurePosixPath
+from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from pypdf import PdfReader
 from psycopg.types.json import Jsonb
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/knowledge", tags=["knowledge-import"], dependencies=[Depends(require_admin)])
 
 MAX_PDF_BYTES = 100 * 1024 * 1024
+PAGE_BATCH_SIZE = 20
 
 
 class B2ImportRequest(BaseModel):
@@ -43,9 +45,8 @@ class B2ImportRequest(BaseModel):
         return value
 
 
-def _extract_pdf_pages(pdf_bytes: bytes) -> list[str]:
-    reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
-    return [(page.extract_text() or "").strip() for page in reader.pages]
+def _read_pdf(pdf_bytes: bytes) -> PdfReader:
+    return PdfReader(io.BytesIO(pdf_bytes), strict=False)
 
 
 @router.get("/b2-objects")
@@ -60,8 +61,8 @@ async def get_b2_pdf_objects() -> dict:
 
 
 @router.post("/import-b2")
-async def import_existing_b2_pdf(payload: B2ImportRequest) -> dict:
-    """Register one existing B2 PDF and extract its selectable text page by page."""
+async def start_b2_import(payload: B2ImportRequest) -> dict:
+    """Create a durable, resumable import job. Page extraction is performed in short batches."""
     try:
         pdf_bytes = await asyncio.to_thread(download_object_bytes, payload.object_key)
     except (BotoCoreError, ClientError, RuntimeError) as exc:
@@ -74,18 +75,17 @@ async def import_existing_b2_pdf(payload: B2ImportRequest) -> dict:
         raise HTTPException(status_code=415, detail="The selected B2 object is not a valid PDF.")
 
     try:
-        pages = await asyncio.to_thread(_extract_pdf_pages, pdf_bytes)
+        reader = await asyncio.to_thread(_read_pdf, pdf_bytes)
+        page_count = len(reader.pages)
     except Exception as exc:
-        logger.warning("PDF extraction failed: %s", type(exc).__name__)
+        logger.warning("PDF inspection failed: %s", type(exc).__name__)
         raise HTTPException(status_code=422, detail="PDF could not be parsed. It may be damaged or encrypted.") from exc
-
-    if not pages:
+    if page_count == 0:
         raise HTTPException(status_code=422, detail="PDF contains no pages.")
 
     digest = hashlib.sha256(pdf_bytes).hexdigest()
     filename = PurePosixPath(payload.object_key).name
     title = (payload.title or filename.rsplit(".", 1)[0]).strip()
-    source_type = "textbook"
     try:
         source_row = await fetch_one(
             """
@@ -93,16 +93,13 @@ async def import_existing_b2_pdf(payload: B2ImportRequest) -> dict:
                 title, source_type, language_code, author, rights_status,
                 original_filename, original_sha256, storage_key, metadata
             )
-            VALUES (%s, %s, 'ta', %s, %s, %s, %s, %s, %s)
+            VALUES (%s, 'textbook', 'ta', %s, %s, %s, %s, %s, %s)
             ON CONFLICT (original_sha256) WHERE original_sha256 IS NOT NULL
-            DO UPDATE SET
-                title = EXCLUDED.title,
-                original_filename = EXCLUDED.original_filename,
-                storage_key = EXCLUDED.storage_key,
-                updated_at = now()
+            DO UPDATE SET title = EXCLUDED.title, original_filename = EXCLUDED.original_filename,
+                storage_key = EXCLUDED.storage_key, updated_at = now()
             RETURNING id
             """,
-            (title, source_type, payload.author, payload.rights_status, filename, digest, payload.object_key,
+            (title, payload.author, payload.rights_status, filename, digest, payload.object_key,
              Jsonb({"storage_provider": "backblaze-b2"})),
         )
         if source_row is None:
@@ -111,61 +108,131 @@ async def import_existing_b2_pdf(payload: B2ImportRequest) -> dict:
 
         version_row = await fetch_one(
             """
-            INSERT INTO knowledge_source_versions (source_id, version_label, file_sha256, page_count)
-            VALUES (%s, 'original', %s, %s)
+            INSERT INTO knowledge_source_versions (source_id, version_label, file_sha256, page_count, ingestion_status)
+            VALUES (%s, 'original', %s, %s, 'extracting')
             ON CONFLICT (source_id, file_sha256)
-            DO UPDATE SET page_count = EXCLUDED.page_count
+            DO UPDATE SET page_count = EXCLUDED.page_count, ingestion_status = 'extracting', ingestion_error = NULL
             RETURNING id
             """,
-            (source_id, digest, len(pages)),
+            (source_id, digest, page_count),
         )
         if version_row is None:
             raise RuntimeError("Source version registration returned no ID.")
         version_id = str(version_row[0])
 
-        imported = 0
-        text_pages = 0
-        for page_number, page_text in enumerate(pages, start=1):
+        job_row = await fetch_one(
+            """
+            INSERT INTO ingestion_jobs (source_version_id, stage, status, progress_total, progress_done, cursor, started_at)
+            VALUES (%s, 'extract', 'queued', %s, 0, %s, now())
+            RETURNING id
+            """,
+            (version_id, page_count, Jsonb({"object_key": payload.object_key, "sha256": digest, "title": title,
+                                            "file_name": filename, "source_id": source_id})),
+        )
+        if job_row is None:
+            raise RuntimeError("Import job could not be created.")
+        return {"status": "queued", "job_id": str(job_row[0]), "title": title, "page_count": page_count,
+                "pages_done": 0, "pages_total": page_count}
+    except Exception as exc:
+        logger.exception("Knowledge import job creation failed")
+        raise HTTPException(status_code=503, detail="PDF was inspected, but its import job could not be saved.") from exc
+
+
+@router.get("/import-jobs/{job_id}")
+async def get_import_job(job_id: UUID) -> dict:
+    row = await fetch_one(
+        """
+        SELECT j.id, j.status, j.progress_done, j.progress_total, j.error_message,
+               j.cursor, v.id, v.ingestion_status, v.ingestion_error
+        FROM ingestion_jobs j
+        JOIN knowledge_source_versions v ON v.id = j.source_version_id
+        WHERE j.id = %s
+        """,
+        (str(job_id),),
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Import job not found.")
+    cursor = row[5] or {}
+    return {"job_id": str(row[0]), "status": row[1], "pages_done": row[2], "pages_total": row[3],
+            "error": row[4] or row[8], "title": cursor.get("title", "PDF import"),
+            "source_version_id": str(row[6])}
+
+
+@router.post("/import-jobs/{job_id}/process")
+async def process_import_job(job_id: UUID) -> dict:
+    """Process one bounded page batch. The dashboard calls this repeatedly until completion."""
+    job = await fetch_one(
+        """
+        SELECT j.status, j.progress_done, j.progress_total, j.cursor, j.source_version_id
+        FROM ingestion_jobs j WHERE j.id = %s
+        """,
+        (str(job_id),),
+    )
+    if job is None:
+        raise HTTPException(status_code=404, detail="Import job not found.")
+    status_value, done, total, cursor, version_id = job
+    if status_value in {"completed", "failed", "cancelled"}:
+        return await get_import_job(job_id)
+    cursor = cursor or {}
+
+    try:
+        pdf_bytes = await asyncio.to_thread(download_object_bytes, cursor["object_key"])
+        if len(pdf_bytes) > MAX_PDF_BYTES or not pdf_bytes.startswith(b"%PDF"):
+            raise RuntimeError("The stored B2 object is no longer a valid supported PDF.")
+        reader = await asyncio.to_thread(_read_pdf, pdf_bytes)
+        if len(reader.pages) != total or hashlib.sha256(pdf_bytes).hexdigest() != cursor["sha256"]:
+            raise RuntimeError("The B2 PDF changed after this import job was created.")
+
+        start = int(done)
+        stop = min(start + PAGE_BATCH_SIZE, int(total))
+        for index in range(start, stop):
+            page_text = (await asyncio.to_thread(lambda i=index: (reader.pages[i].extract_text() or "").strip()))
             review_status = "needs_review" if page_text else "pending"
             await fetch_one(
                 """
                 INSERT INTO knowledge_pages (
-                    source_version_id, page_number, extracted_text, extraction_method,
-                    review_status, page_metadata
+                    source_version_id, page_number, extracted_text, extraction_method, review_status, page_metadata
                 )
                 VALUES (%s, %s, %s, 'pypdf-text', %s, %s)
                 ON CONFLICT (source_version_id, page_number)
-                DO UPDATE SET
-                    extracted_text = EXCLUDED.extracted_text,
+                DO UPDATE SET extracted_text = EXCLUDED.extracted_text,
                     extraction_method = EXCLUDED.extraction_method,
-                    review_status = CASE
-                        WHEN knowledge_pages.review_status = 'verified'
-                        THEN knowledge_pages.review_status
-                        ELSE EXCLUDED.review_status
-                    END,
+                    review_status = CASE WHEN knowledge_pages.review_status = 'verified'
+                        THEN knowledge_pages.review_status ELSE EXCLUDED.review_status END,
                     updated_at = now()
                 RETURNING id
                 """,
-                (version_id, page_number, page_text or None, review_status,
+                (str(version_id), index + 1, page_text or None, review_status,
                  Jsonb({"text_extracted": bool(page_text), "requires_ocr": not bool(page_text)})),
             )
-            imported += 1
-            text_pages += bool(page_text)
 
-        return {
-            "status": "imported",
-            "title": title,
-            "file_name": filename,
-            "object_key": payload.object_key,
-            "source_id": source_id,
-            "source_version_id": version_id,
-            "sha256": digest,
-            "page_count": len(pages),
-            "pages_saved": imported,
-            "pages_with_selectable_text": text_pages,
-            "pages_requiring_ocr": len(pages) - text_pages,
-            "note": "Original B2 PDF was not modified. Scanned pages need OCR before they become searchable.",
-        }
+        new_done = stop
+        finished = new_done >= int(total)
+        await fetch_one(
+            """
+            UPDATE ingestion_jobs
+            SET progress_done = %s, status = %s, completed_at = CASE WHEN %s THEN now() ELSE NULL END
+            WHERE id = %s RETURNING id
+            """,
+            (new_done, "completed" if finished else "running", finished, str(job_id)),
+        )
+        if finished:
+            await fetch_one(
+                "UPDATE knowledge_source_versions SET ingestion_status = 'needs_review' WHERE id = %s RETURNING id",
+                (str(version_id),),
+            )
+        return {"job_id": str(job_id), "status": "completed" if finished else "running",
+                "pages_done": new_done, "pages_total": total, "batch_size": new_done - start,
+                "title": cursor.get("title", "PDF import")}
     except Exception as exc:
-        logger.exception("Knowledge import failed")
-        raise HTTPException(status_code=503, detail="PDF was read, but its knowledge records could not be saved. Verify the database migration.") from exc
+        logger.exception("Knowledge import batch failed for job %s", job_id)
+        message = f"{type(exc).__name__}: {str(exc)[:300]}"
+        await fetch_one(
+            "UPDATE ingestion_jobs SET status = 'failed', error_message = %s, completed_at = now() WHERE id = %s RETURNING id",
+            (message, str(job_id)),
+        )
+        await fetch_one(
+            "UPDATE knowledge_source_versions SET ingestion_status = 'failed', ingestion_error = %s WHERE id = %s RETURNING id",
+            (message, str(version_id)),
+        )
+        raise HTTPException(status_code=503, detail="Import batch failed. Check the job details for the error.") from exc
