@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     cloudflare_api_key: str = ""
     cloudflare_model: str = "@cf/meta/llama-3.1-8b-instruct"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-flash-latest"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
