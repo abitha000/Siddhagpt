@@ -103,7 +103,7 @@ async def import_existing_b2_pdf(payload: B2ImportRequest) -> dict:
             RETURNING id
             """,
             (title, source_type, payload.author, payload.rights_status, filename, digest, payload.object_key,
-             {"storage_provider": "backblaze-b2"}),
+             Jsonb({"storage_provider": "backblaze-b2"})),
         )
         if source_row is None:
             raise RuntimeError("Source registration returned no ID.")
