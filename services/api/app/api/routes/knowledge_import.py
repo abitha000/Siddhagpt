@@ -153,9 +153,18 @@ async def get_import_job(job_id: UUID) -> dict:
     if row is None:
         raise HTTPException(status_code=404, detail="Import job not found.")
     cursor = row[5] or {}
+    counts = await fetch_one(
+        """
+        SELECT COUNT(*) FILTER (WHERE extracted_text IS NOT NULL),
+               COUNT(*) FILTER (WHERE extracted_text IS NULL)
+        FROM knowledge_pages WHERE source_version_id = %s
+        """,
+        (str(row[6]),),
+    )
     return {"job_id": str(row[0]), "status": row[1], "pages_done": row[2], "pages_total": row[3],
             "error": row[4] or row[8], "title": cursor.get("title", "PDF import"),
-            "source_version_id": str(row[6])}
+            "source_version_id": str(row[6]), "pages_with_selectable_text": counts[0] if counts else 0,
+            "pages_requiring_ocr": counts[1] if counts else 0}
 
 
 @router.post("/import-jobs/{job_id}/process")
