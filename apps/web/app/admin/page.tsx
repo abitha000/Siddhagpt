@@ -29,7 +29,11 @@ export default function AdminPage() {
     try {
       const response = await fetch("/admin/api/books", { cache: "no-store" });
       const data = await response.json();
-      if (response.status === 401) { setAuthenticated(false); return; }
+      if (response.status === 401) {
+        setError(data.error || "Your admin session was not accepted. Please sign in again.");
+        setAuthenticated(false);
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "Could not load B2 files.");
       setBooks(data.objects || []);
     } catch (e) { setError(e instanceof Error ? e.message : "Something went wrong."); }
