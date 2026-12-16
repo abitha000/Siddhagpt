@@ -259,9 +259,12 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
     retrieval = await retrieve_hybrid(payload.question)
     rag_context, sources = retrieval.context, retrieval.sources
     messages = _build_messages(payload, rag_context=rag_context)
-    last_error = "All AI providers failed."
+    provider_failures: list[str] = []
+    # Use the configured provider timeout instead of the old hardcoded 8 seconds.
+    # Keep a safe minimum so a misconfigured value cannot disable requests.
+    provider_timeout = max(1.0, float(settings.model_timeout_seconds))
 
-    async with httpx.AsyncClient(timeout=8.0) as client:
+    async with httpx.AsyncClient(timeout=provider_timeout) as client:
         for name, base_url, api_key, model in chain:
             endpoint = base_url.rstrip("/") + "/chat/completions"
             request_body = {
@@ -293,11 +296,14 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
                     sources=sources,
                 )
             except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
-                last_error = f"{name}: {type(exc).__name__}"
-                logger.warning("Agent %s failed (%s), trying next fallback.", name, last_error)
+                failure = f"{name}: {type(exc).__name__}"
+                provider_failures.append(failure)
+                logger.warning("Agent %s failed (%s), trying next fallback.", name, failure)
                 continue
 
+    failure_summary = "; ".join(provider_failures) or "No provider returned a response"
+    logger.error("All configured AI providers failed: %s", failure_summary)
     raise HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,
-        detail=f"AI providers are temporarily unavailable ({last_error}).",
+        detail=f"AI providers are temporarily unavailable ({failure_summary}).",
     )
