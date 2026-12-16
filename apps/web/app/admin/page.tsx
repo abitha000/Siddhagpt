@@ -63,8 +63,21 @@ export default function AdminPage() {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ object_key, rights_status: "unknown" }),
         });
-        const job = await startResponse.json();
-        if (!startResponse.ok || !job.job_id) throw new Error(job.detail || job.error || `Could not start import for ${object_key}`);
+        const jobResponse = await startResponse.text();
+        let parsedJob: Record<string, unknown> = {};
+        try {
+          parsedJob = jobResponse ? JSON.parse(jobResponse) as Record<string, unknown> : {};
+        } catch {
+          // Preserve non-JSON proxy/server responses for the admin diagnostic.
+        }
+        if (!startResponse.ok || typeof parsedJob.job_id !== "string") {
+          const serverMessage = typeof parsedJob.detail === "string" ? parsedJob.detail
+            : typeof parsedJob.error === "string" ? parsedJob.error
+            : jobResponse.trim().slice(0, 800);
+          const statusLabel = `HTTP ${startResponse.status}${startResponse.statusText ? ` ${startResponse.statusText}` : ""}`;
+          throw new Error(`Could not start import for ${object_key}. ${statusLabel}.${serverMessage ? ` Backend response: ${serverMessage}` : " The server returned an empty response."}`);
+        }
+        const job = parsedJob as { job_id: string; title?: string; page_count?: number };
         setProgress({ title: job.title || object_key, pages_done: 0, pages_total: job.page_count || 0, status: "queued" });
 
         let state = "queued";
