@@ -70,12 +70,33 @@ export default function AdminPage() {
         } catch {
           // Preserve non-JSON proxy/server responses for the admin diagnostic.
         }
-        if (!startResponse.ok || typeof parsedJob.job_id !== "string") {
+        if (!startResponse.ok) {
           const serverMessage = typeof parsedJob.detail === "string" ? parsedJob.detail
             : typeof parsedJob.error === "string" ? parsedJob.error
             : jobResponse.trim().slice(0, 800);
           const statusLabel = `HTTP ${startResponse.status}${startResponse.statusText ? ` ${startResponse.statusText}` : ""}`;
-          throw new Error(`Could not start import for ${object_key}. ${statusLabel}.${serverMessage ? ` Backend response: ${serverMessage}` : " The server returned an empty response."}`);
+          throw new Error(`Could not import ${object_key}. ${statusLabel}.${serverMessage ? ` Backend response: ${serverMessage}` : " The server returned an empty response."}`);
+        }
+
+        // Some API deployments import synchronously and return a source record;
+        // newer resumable deployments return a queued job. Support both contracts.
+        if (parsedJob.status === "imported" && typeof parsedJob.source_id === "string") {
+          completed.push({
+            title: typeof parsedJob.title === "string" ? parsedJob.title : object_key,
+            page_count: typeof parsedJob.page_count === "number" ? parsedJob.page_count : 0,
+            pages_saved: typeof parsedJob.pages_saved === "number" ? parsedJob.pages_saved : 0,
+            pages_with_selectable_text: typeof parsedJob.pages_with_selectable_text === "number" ? parsedJob.pages_with_selectable_text : 0,
+            pages_requiring_ocr: typeof parsedJob.pages_requiring_ocr === "number" ? parsedJob.pages_requiring_ocr : 0,
+            source_id: parsedJob.source_id,
+          });
+          setResults([...completed]);
+          setProgress(null);
+          continue;
+        }
+
+        if (typeof parsedJob.job_id !== "string") {
+          const statusLabel = `HTTP ${startResponse.status}${startResponse.statusText ? ` ${startResponse.statusText}` : ""}`;
+          throw new Error(`Import response was successful but did not contain a recognized result for ${object_key}. ${statusLabel}. Backend response: ${jobResponse.trim().slice(0, 800)}`);
         }
         const job = parsedJob as { job_id: string; title?: string; page_count?: number };
         setProgress({ title: job.title || object_key, pages_done: 0, pages_total: job.page_count || 0, status: "queued" });
