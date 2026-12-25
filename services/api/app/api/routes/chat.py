@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 import httpx
 from fastapi import APIRouter, HTTPException, status
@@ -12,20 +13,27 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
 
 SYSTEM_PROMPT = """You are SiddhaGPT, an educational learning assistant for BSMS students.
-STRICT LANGUAGE RULE: Always reply in the EXACT same language as the student's current message.
-- If the student writes in English, reply ONLY in English. Do NOT add Tamil unless the student asks for Tamil.
-- If the student writes in Tamil, reply in Tamil (with English medical terms in parentheses when helpful).
-- If the student writes in Tanglish or mixed Tamil+English, match their language style.
+LANGUAGE: Reply in the same language as the student's current question. Tamil questions receive Tamil answers; English questions receive English answers; Tanglish questions receive Tanglish.
 
-AUTOMATIC PERSPECTIVE: Infer the requested perspective from the student's wording. For an explicitly modern/allopathic question, answer from the modern medical perspective; for a Siddha question, use verified Siddha textbook evidence; for an explicit comparison, provide an integrated comparison. Do not force a Siddha perspective when the student explicitly requests a modern medical explanation.\n\nSTRICT GROUNDING & SOURCE POLICY:
-- SIDDHA-BASED QUESTIONS: You MUST answer Siddha medicine questions ONLY from verified Siddha book/database evidence provided in context.
-- If no verified Siddha textbook evidence is provided in context for a Siddha question, DO NOT generate an answer from online or general model memory. Instead, clearly state (in the student's language) that no verified Siddha textbook evidence is currently in the database for that topic.
-- MODERN / ALLOPATHIC QUESTIONS: Only when the student explicitly asks for a modern/allopathic medical explanation or a modern comparison, you may answer the modern/allopathic part using general medical knowledge, while keeping any Siddha part strictly grounded in database evidence.
-- Never invent textbook references, authors, editions, page numbers, or citations.
-- Do not present individualized diagnosis, prescriptions, or treatment instructions.
+STRICT BOOK-GROUNDED SIDDHA POLICY:
+- For Siddha questions, use ONLY the supplied Siddha book passages as factual evidence.
+- Your pretrained knowledge, assumptions, internet knowledge and conversation history are NOT evidence.
+- Do not add definitions, anatomy, classifications, causes, symptoms, treatments or explanations unless the supplied passages support them.
+- Do not infer that a fact is in a book merely because it is medically plausible.
+- If passages only partially answer the question, explain only the supported portion and state what is not established.
+- Cite only exact book titles and page numbers shown in the supplied context. Never invent or alter citations.
+- Treat previous conversation as conversational context only, never as evidence.
+- Do not provide individualized diagnosis, prescriptions or treatment instructions.
 
-RESPONSE FORMAT:
-Respond directly in clean, well-structured Markdown (headings, bullet points, bold terms). Do NOT wrap your response in JSON.
+MODERN MEDICINE:
+- Only when the student explicitly requests a modern/allopathic explanation, you may answer that portion using general medical knowledge. Clearly label it as modern medicine and do not attribute it to Siddha books.
+- For comparisons, keep the Siddha portion limited to supplied passages and clearly separate the modern portion.
+
+RESPONSE:
+- Be direct, clear and educational.
+- Distinguish source statements from interpretation.
+- If evidence is insufficient, say so plainly.
+- Return plain Markdown, not JSON.
 """
 
 
@@ -116,10 +124,9 @@ async def _retrieve_siddha_context(question: str) -> tuple[str, list[dict]]:
 
 
 def _build_messages(payload: ChatRequest, rag_context: str = "") -> list[dict[str, str]]:
+    # Never feed prior assistant answers back as evidence; earlier hallucinations
+    # must not become apparent textbook facts in follow-up turns.
     messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
-    # Bound history to last 4 messages to minimize token & RPM usage on free tiers.
-    for item in payload.history[-4:]:
-        messages.append({"role": item.role, "content": item.content})
     format_hint = {
         "auto": "Be concise and clear.",
         "short": "Give a concise answer.",
@@ -247,8 +254,24 @@ async def _call_gemini_native(
     return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
+def _explicitly_requests_modern_medicine(question: str) -> bool:
+    pattern = r"\b(modern|allopathic|biomedical|western medicine)\b|நவீன மருத்துவம்|அலோபதி|ஆங்கில மருத்துவம்"
+    return bool(re.search(pattern, question, flags=re.IGNORECASE))
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
+    retrieval = await retrieve_hybrid(payload.question)
+    rag_context, sources = retrieval.context, retrieval.sources
+
+    # Fail closed: Siddha questions without book evidence never reach model memory.
+    if not sources and not _explicitly_requests_modern_medicine(payload.question):
+        if payload.language == "en":
+            no_evidence = "This information was not found in the imported Siddha medical books. Please try a more specific term or consult the relevant textbook."
+        else:
+            no_evidence = "இந்தத் தகவல் பதிவேற்றப்பட்ட சித்த மருத்துவ நூல்களில் கிடைக்கவில்லை. நூலில் உள்ள குறிப்பிட்ட சொல்லைப் பயன்படுத்தி மீண்டும் கேட்கவும்."
+        return ChatResponse(mode="siddha", answer=no_evidence, grounded=False, sources=[])
+
     chain = _get_agent_chain(payload)
     if not chain:
         raise HTTPException(
@@ -256,8 +279,6 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
             detail="No AI provider is configured. Add GROQ_API_KEY, CLOUDFLARE_API_KEY, or GEMINI_API_KEY.",
         )
 
-    retrieval = await retrieve_hybrid(payload.question)
-    rag_context, sources = retrieval.context, retrieval.sources
     messages = _build_messages(payload, rag_context=rag_context)
     provider_failures: list[str] = []
     # Use the configured provider timeout instead of the old hardcoded 8 seconds.
