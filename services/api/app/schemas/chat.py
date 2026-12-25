@@ -23,4 +23,4 @@ class ChatResponse(BaseModel):
     answer: str
     mode: Literal["siddha", "modern", "integrated"] = "siddha"
     grounded: bool = False
-    sources: list[dict[str, str]] = Field(default_factory=list)
+    sources: list[dict[str, str | int]] = Field(default_factory=list)
