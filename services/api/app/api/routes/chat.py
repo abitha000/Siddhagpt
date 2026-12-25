@@ -124,8 +124,8 @@ async def _retrieve_siddha_context(question: str) -> tuple[str, list[dict]]:
 
 
 def _build_messages(payload: ChatRequest, rag_context: str = "") -> list[dict[str, str]]:
-    # Never feed prior assistant answers back as evidence; earlier hallucinations
-    # must not become apparent textbook facts in follow-up turns.
+    # History resolves references only. It is not factual evidence; the freshly
+    # retrieved book passages below remain the sole Siddha evidence.
     messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
     format_hint = {
         "auto": "Be concise and clear.",
@@ -139,11 +139,16 @@ def _build_messages(payload: ChatRequest, rag_context: str = "") -> list[dict[st
         "en": "Respond in English.",
         "ta-en": "Strictly match the language of the student's message (English -> English only; Tamil -> Tamil; Tanglish -> Tanglish).",
     }[payload.language]
-    ctx_block = f"\n\nVERIFIED SIDDHA BOOK CONTEXT:\n{rag_context}" if rag_context else "\n\nVERIFIED SIDDHA BOOK CONTEXT: None found."
+    history_block = ""
+    if payload.history:
+        history_block = "\n\nCONVERSATION HISTORY (reference resolution only; NOT factual evidence):\n" + "\n".join(
+            f"{item.role.upper()}: {item.content}" for item in payload.history[-8:]
+        )
+    ctx_block = f"\n\nVERIFIED SIDDHA BOOK CONTEXT (the ONLY Siddha factual evidence):\n{rag_context}" if rag_context else "\n\nVERIFIED SIDDHA BOOK CONTEXT: None found."
     messages.append(
         {
             "role": "user",
-            "content": f"{language_hint}\n{format_hint}{ctx_block}\n\nStudent question:\n{payload.question}",
+            "content": f"{language_hint}\n{format_hint}{history_block}{ctx_block}\n\nCURRENT STUDENT QUESTION:\n{payload.question}",
         }
     )
     return messages
@@ -261,7 +266,12 @@ def _explicitly_requests_modern_medicine(question: str) -> bool:
 
 @router.post("/chat", response_model=ChatResponse)
 async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
-    retrieval = await retrieve_hybrid(payload.question)
+    # Search the current follow-up together with recent user questions so short
+    # references (e.g. "what is the 5th item?") retrieve the same textbook topic.
+    # Prior assistant answers are deliberately excluded from retrieval terms.
+    prior_user_questions = [item.content for item in payload.history[-8:] if item.role == "user"][-3:]
+    retrieval_query = " ".join(prior_user_questions + [payload.question])
+    retrieval = await retrieve_hybrid(retrieval_query)
     rag_context, sources = retrieval.context, retrieval.sources
 
     # Fail closed: Siddha questions without book evidence never reach model memory.
