@@ -31,6 +31,7 @@ export async function POST(request: NextRequest) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
+
   const expected = process.env.ADMIN_DASHBOARD_PASSWORD;
   if (!expected) return NextResponse.json({ error: "Admin dashboard is not configured." }, { status: 503 });
   if (!passwordMatches(body.password, expected)) {

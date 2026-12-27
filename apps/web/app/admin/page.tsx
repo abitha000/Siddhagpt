@@ -5,6 +5,7 @@ import { BookOpen, LockKeyhole, RefreshCw, ShieldCheck, UploadCloud, LogOut, Ale
 
 type Book = { object_key: string; file_name: string; size_bytes: number; last_modified?: string | null };
 type ImportResult = { title: string; page_count: number; pages_saved: number; pages_with_selectable_text: number; pages_requiring_ocr: number; source_id: string };
+type ImportProgress = { title: string; pages_done: number; pages_total: number; status: string };
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -21,13 +22,18 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [results, setResults] = useState<ImportResult[]>([]);
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
 
   const loadBooks = useCallback(async () => {
     setLoading(true); setError("");
     try {
       const response = await fetch("/admin/api/books", { cache: "no-store" });
       const data = await response.json();
-      if (response.status === 401) { setAuthenticated(false); return; }
+      if (response.status === 401) {
+        setError(data.error || "Your admin session was not accepted. Please sign in again.");
+        setAuthenticated(false);
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "Could not load B2 files.");
       setBooks(data.objects || []);
     } catch (e) { setError(e instanceof Error ? e.message : "Something went wrong."); }
@@ -49,23 +55,84 @@ export default function AdminPage() {
 
   async function importSelected() {
     if (!selected.length) return;
-    setBusy(true); setError(""); setNotice(""); setResults([]);
+    setBusy(true); setError(""); setNotice(""); setResults([]); setProgress(null);
     const completed: ImportResult[] = [];
     try {
       for (const object_key of selected) {
-        const response = await fetch("/admin/api/books", {
+        const startResponse = await fetch("/admin/api/books", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ object_key, rights_status: "unknown" }),
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || data.error || `Import failed for ${object_key}`);
-        completed.push(data);
+        const jobResponse = await startResponse.text();
+        let parsedJob: Record<string, unknown> = {};
+        try {
+          parsedJob = jobResponse ? JSON.parse(jobResponse) as Record<string, unknown> : {};
+        } catch {
+          // Preserve non-JSON proxy/server responses for the admin diagnostic.
+        }
+        if (!startResponse.ok) {
+          const serverMessage = typeof parsedJob.detail === "string" ? parsedJob.detail
+            : typeof parsedJob.error === "string" ? parsedJob.error
+            : jobResponse.trim().slice(0, 800);
+          const statusLabel = `HTTP ${startResponse.status}${startResponse.statusText ? ` ${startResponse.statusText}` : ""}`;
+          throw new Error(`Could not import ${object_key}. ${statusLabel}.${serverMessage ? ` Backend response: ${serverMessage}` : " The server returned an empty response."}`);
+        }
+
+        // Some API deployments import synchronously and return a source record;
+        // newer resumable deployments return a queued job. Support both contracts.
+        if (parsedJob.status === "imported" && typeof parsedJob.source_id === "string") {
+          completed.push({
+            title: typeof parsedJob.title === "string" ? parsedJob.title : object_key,
+            page_count: typeof parsedJob.page_count === "number" ? parsedJob.page_count : 0,
+            pages_saved: typeof parsedJob.pages_saved === "number" ? parsedJob.pages_saved : 0,
+            pages_with_selectable_text: typeof parsedJob.pages_with_selectable_text === "number" ? parsedJob.pages_with_selectable_text : 0,
+            pages_requiring_ocr: typeof parsedJob.pages_requiring_ocr === "number" ? parsedJob.pages_requiring_ocr : 0,
+            source_id: parsedJob.source_id,
+          });
+          setResults([...completed]);
+          setProgress(null);
+          continue;
+        }
+
+        if (typeof parsedJob.job_id !== "string") {
+          const statusLabel = `HTTP ${startResponse.status}${startResponse.statusText ? ` ${startResponse.statusText}` : ""}`;
+          throw new Error(`Import response was successful but did not contain a recognized result for ${object_key}. ${statusLabel}. Backend response: ${jobResponse.trim().slice(0, 800)}`);
+        }
+        const job = parsedJob as { job_id: string; title?: string; page_count?: number };
+        setProgress({ title: job.title || object_key, pages_done: 0, pages_total: job.page_count || 0, status: "queued" });
+
+        let state = "queued";
+        while (state !== "completed") {
+          const response = await fetch("/admin/api/books", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ job_id: job.job_id, action: "process" }),
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || data.error || `Import failed for ${object_key}`);
+          state = data.status;
+          setProgress({ title: data.title || job.title || object_key, pages_done: data.pages_done || 0, pages_total: data.pages_total || job.page_count || 0, status: state });
+          if (state === "failed") throw new Error(data.error || "The import job failed.");
+        }
+
+        const statusResponse = await fetch(`/admin/api/books?job_id=${encodeURIComponent(job.job_id)}`, { cache: "no-store" });
+        const statusData = await statusResponse.json();
+        if (!statusResponse.ok) throw new Error(statusData.error || "Could not verify completed import.");
+        completed.push({
+          title: statusData.title || job.title || object_key,
+          page_count: statusData.pages_total || job.page_count || 0,
+          pages_saved: statusData.pages_done || 0,
+          pages_with_selectable_text: statusData.pages_with_selectable_text || 0,
+          pages_requiring_ocr: statusData.pages_requiring_ocr || 0,
+          source_id: statusData.source_version_id || job.job_id,
+        });
         setResults([...completed]);
+        setProgress(null);
       }
       setNotice(`Imported ${completed.length} book(s). Original B2 files were not changed.`);
       setSelected([]);
-    } catch (e) { setError(e instanceof Error ? e.message : "Import failed."); }
-    finally { setBusy(false); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Import failed.");
+    } finally { setBusy(false); }
   }
 
   async function logout() {
@@ -113,6 +180,11 @@ export default function AdminPage() {
               <span className="shrink-0 text-xs" style={{ color: "#aab8ad" }}>{formatSize(book.size_bytes)}</span>
             </label>)}
           </div>
+          {progress && <div className="mt-4 rounded-xl border p-4" style={{ borderColor: "#496b52", background: "#111b14" }}>
+            <div className="flex items-center justify-between gap-3 text-sm"><span className="font-medium">{progress.title}</span><span style={{ color: "#b9edc7" }}>{progress.pages_done} / {progress.pages_total} pages</span></div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full" style={{ background: "#29372d" }}><div className="h-full rounded-full transition-all" style={{ width: `${progress.pages_total ? Math.round(progress.pages_done / progress.pages_total * 100) : 0}%`, background: "#9fe0b6" }}/></div>
+            <p className="mt-2 text-xs" style={{ color: "#aab8ad" }}>Processing in resumable batches. Keep this admin page open until the import completes.</p>
+          </div>}
           <div className="mt-5 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "#2b382f" }}>
             <p className="text-xs" style={{ color: "#aab8ad" }}>{selected.length} selected · Existing B2 objects stay untouched</p>
             <button onClick={() => void importSelected()} disabled={busy || selected.length === 0} className="flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold disabled:opacity-40" style={{ background: "#a7e0b8", color: "#102116" }}><UploadCloud size={17}/>{busy ? "Importing…" : "Import selected books"}</button>
