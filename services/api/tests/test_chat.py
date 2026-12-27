@@ -1,5 +1,7 @@
+import pytest
+
 from app.api.routes.chat import _build_messages, _parse_model_content
-from app.schemas.chat import ChatRequest
+from app.schemas.chat import ChatRequest, ChatResponse
 
 
 def test_chat_prompt_includes_automatic_perspective_and_question():
@@ -27,3 +29,28 @@ def test_model_response_does_not_invent_source_records():
     )
     assert mode == "integrated"
     assert answer == "ஒப்பீட்டு விளக்கம்"
+
+
+def test_grounded_chat_response_accepts_integer_page():
+    response = ChatResponse(
+        answer="Grounded answer",
+        grounded=True,
+        sources=[{"title": "Varma Maruthuvam", "page": 21}],
+    )
+    assert response.grounded is True
+    assert response.sources == [{"title": "Varma Maruthuvam", "page": 21}]
+
+
+@pytest.mark.parametrize(
+    "question,expected_mode",
+    [
+        ("Explain diabetes from modern medical perspective", "modern"),
+        ("Compare siddha and modern view of Madhumegam", "integrated"),
+        ("siddha vs modern medicine", "integrated"),
+        ("வாதம் பித்தம் கபம் விளக்குக", "siddha"),
+    ],
+)
+def test_plain_markdown_reply_infers_mode_from_question(question, expected_mode):
+    mode, answer = _parse_model_content("## Answer\n\nPlain Markdown text.", question)
+    assert mode == expected_mode
+    assert answer == "## Answer\n\nPlain Markdown text."

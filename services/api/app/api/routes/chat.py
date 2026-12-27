@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 import httpx
 from fastapi import APIRouter, HTTPException, status
@@ -25,94 +26,11 @@ AUTOMATIC PERSPECTIVE: Infer the requested perspective from the student's wordin
 - Do not present individualized diagnosis, prescriptions, or treatment instructions.
 
 RESPONSE FORMAT:
-Respond directly in clean, well-structured Markdown (headings, bullet points, bold terms). Do NOT wrap your response in JSON.
+Respond with a single JSON object and nothing else, in this shape:
+{"mode": "siddha" | "modern" | "integrated", "answer": "<clean, well-structured Markdown with headings, bullet points, bold terms>"}
+- "mode" must be your inferred perspective: "siddha", "modern", or "integrated".
+- "answer" must contain the full answer in Markdown, without any text outside the JSON.
 """
-
-
-STOP_WORDS = {
-    "the", "and", "for", "from", "with", "about", "what", "how", "why", "who",
-    "siddha", "book", "books", "explain", "tell", "give", "mark", "level",
-    "பற்றி", "கூறுங்கள்", "விளக்குக", "என்ன", "எப்படி",
-}
-
-
-async def _expand_search_tokens(question: str) -> list[str]:
-    """Extract search keywords, expanding English/Tanglish terms to Tamil for Siddha book lookup."""
-    tokens = [
-        t for t in re.findall(r"[\w\u0B80-\u0BFF]{3,}", question)
-        if len(t) >= 3 and t.lower() not in STOP_WORDS
-    ][:5]
-    if not tokens:
-        return []
-    # If query has Latin characters (English/Tanglish), ask fast Groq model for Tamil equivalents
-    if re.search(r"[A-Za-z]{3,}", question) and settings.groq_api_key:
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {settings.groq_api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": "openai/gpt-oss-20b",
-                        "messages": [
-                            {
-                                "role": "user",
-                                "content": (
-                                    "Convert this Siddha/medical query into 3 to 5 single-word Tamil search keywords "
-                                    "(comma-separated, no explanation): " + question
-                                ),
-                            }
-                        ],
-                        "temperature": 0.0,
-                        "max_tokens": 60,
-                    },
-                )
-                if resp.status_code == 200:
-                    raw = resp.json()["choices"][0]["message"]["content"]
-                    tamil_tokens = [
-                        t.strip() for t in re.findall(r"[\u0B80-\u0BFF]{2,}", raw)
-                    ][:5]
-                    tokens = list(dict.fromkeys(tamil_tokens + tokens))[:6]
-        except Exception:
-            pass
-    return tokens
-
-
-async def _retrieve_siddha_context(question: str) -> tuple[str, list[dict]]:
-    """Retrieve matching Siddha book pages from Seemi Cloud PostgreSQL."""
-    if not settings.database_url:
-        return "", []
-    tokens = await _expand_search_tokens(question)
-    if not tokens:
-        return "", []
-    try:
-        conditions = " OR ".join(["COALESCE(kp.final_text, kp.extracted_text) ILIKE %s" for _ in tokens])
-        params = tuple(f"%{t}%" for t in tokens)
-        rows = await fetch_all(
-            f"""
-            SELECT ks.title, kp.page_number, LEFT(COALESCE(kp.final_text, kp.extracted_text), 900)
-            FROM knowledge_pages kp
-            JOIN knowledge_source_versions ksv ON ksv.id = kp.source_version_id
-            JOIN knowledge_sources ks ON ks.id = ksv.source_id
-            WHERE COALESCE(kp.final_text, kp.extracted_text) IS NOT NULL
-              AND ({conditions})
-            LIMIT 4
-            """,
-            params,
-        )
-        if not rows:
-            return "", []
-        context_parts = []
-        sources = []
-        for title, page_num, snippet in rows:
-            context_parts.append(f"[Book: {title}, Page {page_num}]\n{snippet}")
-            sources.append({"title": title, "page": page_num})
-        return "\n\n---\n\n".join(context_parts), sources
-    except Exception as exc:
-        logger.warning("RAG retrieval skipped: %s", type(exc).__name__)
-        return "", []
 
 
 def _build_messages(payload: ChatRequest, rag_context: str = "") -> list[dict[str, str]]:
@@ -142,20 +60,35 @@ def _build_messages(payload: ChatRequest, rag_context: str = "") -> list[dict[st
     return messages
 
 
-def _parse_model_content(content: str) -> tuple[str, str]:
+def _infer_mode_from_question(question: str) -> str:
+    """Fallback perspective inference when the model returns plain Markdown."""
+    q = question.lower()
+    asks_modern = bool(re.search(r"\b(modern|allopathic|biomedical|western)\b|நவீன", q))
+    asks_siddha = bool(re.search(r"\b(siddha|classical|traditional)\b|சித்த", q))
+    asks_compare = bool(
+        re.search(r"\b(compare|comparison|versus|vs)\b|ஒப்பீட|ஒப்பிட", q)
+    )
+    if asks_compare or (asks_modern and asks_siddha):
+        return "integrated"
+    if asks_modern:
+        return "modern"
+    return "siddha"
+
+
+def _parse_model_content(content: str, question: str = "") -> tuple[str, str]:
     try:
         data = json.loads(content)
-        mode = data.get("mode", "siddha")
+        mode = data.get("mode")
         if mode not in {"siddha", "modern", "integrated"}:
-            mode = "siddha"
+            mode = _infer_mode_from_question(question)
         answer = data.get("answer")
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError("Model returned an empty answer.")
         return mode, answer.strip()
-    except (json.JSONDecodeError, AttributeError, ValueError):
+    except (json.JSONDecodeError, AttributeError, ValueError, TypeError):
         if not content.strip():
             raise ValueError("Model returned an empty response.")
-        return "siddha", content.strip()
+        return _infer_mode_from_question(question), content.strip()
 
 
 def _get_agent_chain(payload: ChatRequest) -> list[tuple[str, str, str, str]]:
@@ -285,7 +218,7 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
                     response.raise_for_status()
                     provider_data = response.json()
                     content = provider_data["choices"][0]["message"]["content"]
-                mode, answer = _parse_model_content(content)
+                mode, answer = _parse_model_content(content, payload.question)
                 return ChatResponse(
                     mode=mode,
                     answer=answer,

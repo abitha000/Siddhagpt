@@ -54,6 +54,8 @@ async def retrieve_hybrid(question: str, limit: int = 2) -> RetrievalResult:
             JOIN knowledge_source_versions ksv ON ksv.id = kp.source_version_id
             JOIN knowledge_sources ks ON ks.id = ksv.source_id
             WHERE COALESCE(kp.final_text, kp.extracted_text, '') <> ''
+              AND kp.review_status = 'verified'
+              AND ks.rights_status IN ('public_domain', 'licensed', 'permission_granted')
               AND ({where_expr})
             ORDER BY match_score DESC, kp.page_number ASC
             LIMIT {limit}
