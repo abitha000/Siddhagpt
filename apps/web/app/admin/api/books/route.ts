@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const COOKIE = "siddhagpt_admin_session";
+import { ADMIN_COOKIE, verifySessionToken } from "../../session";
+
 const API_BASE_URL = process.env.API_BASE_URL ?? "http://localhost:8000";
 
 function authorized(request: NextRequest) {
-  const expected = process.env.ADMIN_DASHBOARD_PASSWORD;
-  const supplied = request.cookies.get(COOKIE)?.value;
-  return Boolean(expected && supplied && expected.length === supplied.length &&
-    [...expected].every((char, i) => char === supplied[i]));
+  return verifySessionToken(request.cookies.get(ADMIN_COOKIE)?.value);
 }
 
 export async function GET(request: NextRequest) {

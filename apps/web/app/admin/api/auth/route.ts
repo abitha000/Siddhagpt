@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const COOKIE = "siddhagpt_admin_session";
+import {
+  ADMIN_COOKIE,
+  ADMIN_SESSION_TTL_SECONDS,
+  createSessionToken,
+  passwordMatches,
+} from "../../session";
 
 export async function POST(request: NextRequest) {
   let body: { password?: unknown };
@@ -9,21 +14,21 @@ export async function POST(request: NextRequest) {
   }
   const expected = process.env.ADMIN_DASHBOARD_PASSWORD;
   if (!expected) return NextResponse.json({ error: "Admin dashboard is not configured." }, { status: 503 });
-  if (typeof body.password !== "string" || body.password.length === 0 ||
-      body.password.length !== expected.length ||
-      ![...body.password].every((char, i) => char === expected[i])) {
+  if (!passwordMatches(body.password, expected)) {
     return NextResponse.json({ error: "Incorrect password." }, { status: 401 });
   }
+  const token = createSessionToken();
+  if (!token) return NextResponse.json({ error: "Admin dashboard is not configured." }, { status: 503 });
   const response = NextResponse.json({ authenticated: true });
-  response.cookies.set(COOKIE, expected, {
+  response.cookies.set(ADMIN_COOKIE, token, {
     httpOnly: true, secure: process.env.NODE_ENV === "production",
-    sameSite: "strict", path: "/admin", maxAge: 60 * 60 * 8,
+    sameSite: "strict", path: "/admin", maxAge: ADMIN_SESSION_TTL_SECONDS,
   });
   return response;
 }
 
 export async function DELETE() {
   const response = NextResponse.json({ authenticated: false });
-  response.cookies.set(COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/admin", maxAge: 0 });
+  response.cookies.set(ADMIN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/admin", maxAge: 0 });
   return response;
 }
