@@ -12,9 +12,9 @@ _last_database_error = "not_checked"
 
 def _safe_error(exc: Exception) -> str:
     message = str(exc)
-    message = re.sub(r"(postgres(?:ql)?://[^:/@]+:)[^@]+(@)", r"\\1[REDACTED]\\2", message, flags=re.IGNORECASE)
-    message = re.sub(r"(password[=: ]+)\\S+", r"\\1[REDACTED]", message, flags=re.IGNORECASE)
-    message = re.sub(r"[\\r\\n]+", " ", message)
+    message = re.sub(r"(postgres(?:ql)?://[^:/@]+:)[^@]+(@)", r"\1[REDACTED]\2", message, flags=re.IGNORECASE)
+    message = re.sub(r"(password[=: ]+)\S+", r"\1[REDACTED]", message, flags=re.IGNORECASE)
+    message = re.sub(r"[\r\n]+", " ", message)
     return message[:240]
 
 
