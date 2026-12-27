@@ -40,8 +40,9 @@ def test_chat_rate_limit_blocks_after_limit_for_same_ip():
     assert int(exc.value.headers["Retry-After"]) >= 1
 
 
-def test_chat_rate_limit_uses_first_forwarded_ip():
-    assert chat._client_ip(_request("1.2.3.4, 10.0.0.1")) == "1.2.3.4"
+def test_chat_rate_limit_uses_last_forwarded_ip():
+    assert chat._client_ip(_request("9.9.9.9, 1.2.3.4")) == "1.2.3.4"
+    assert chat._client_ip(_request(" 1.2.3.4 , ")) == "1.2.3.4"
 
 
 def test_chat_endpoint_returns_429_when_limited(monkeypatch):

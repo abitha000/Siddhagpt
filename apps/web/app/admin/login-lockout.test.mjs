@@ -40,6 +40,7 @@ test("clients without x-forwarded-for do not share the unknown bucket", () => {
   assert.equal(resolveClientIp(headers, "203.0.113.2"), "203.0.113.2");
   assert.equal(resolveClientIp(headers), null);
   assert.equal(resolveClientIp(new Headers({ "x-forwarded-for": " , " }), "203.0.113.3"), "203.0.113.3");
+  assert.equal(resolveClientIp(new Headers({ "x-forwarded-for": "9.9.9.9, 198.51.100.7" })), "198.51.100.7");
 
   for (let i = 0; i < MAX_LOGIN_FAILURES; i += 1) recordLoginFailure("203.0.113.1");
   assert.equal(loginLockRemaining("203.0.113.1"), LOCKOUT_SECONDS);

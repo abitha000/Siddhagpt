@@ -20,9 +20,15 @@ _chat_requests_lock = threading.Lock()
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
+    # Use the last address: the nearest proxy appends the real client IP after
+    # any values the client supplied, so earlier entries are not trustworthy.
+    forwarded = [
+        part.strip()
+        for part in request.headers.get("x-forwarded-for", "").split(",")
+        if part.strip()
+    ]
     if forwarded:
-        return forwarded.split(",")[0].strip() or "unknown"
+        return forwarded[-1]
     return request.client.host if request.client else "unknown"
 
 

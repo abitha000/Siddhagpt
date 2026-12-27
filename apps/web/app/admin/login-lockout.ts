@@ -54,10 +54,12 @@ export function resetLoginLockouts(): void {
  * an address never share one bucket and lock each other out.
  */
 export function resolveClientIp(headers: Pick<Headers, "get">, requestIp?: string): string | null {
+  // Use the last address: the nearest proxy appends the real client IP after
+  // any values the client supplied, so earlier entries are not trustworthy.
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {
-    const first = forwarded.split(",")[0].trim();
-    if (first) return first;
+    const parts = forwarded.split(",").map((part) => part.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
   }
   if (requestIp && requestIp.trim()) return requestIp.trim();
   return null;
