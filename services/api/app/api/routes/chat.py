@@ -1,9 +1,12 @@
 import json
 import logging
 import re
+import threading
+import time
+from collections import deque
 
 import httpx
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 
 from app.core.config import settings
 from app.core.rag import retrieve_hybrid
@@ -11,6 +14,37 @@ from app.schemas.chat import ChatRequest, ChatResponse, HistoryMessage
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
+
+_chat_requests: dict[str, deque[float]] = {}
+_chat_requests_lock = threading.Lock()
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip() or "unknown"
+    return request.client.host if request.client else "unknown"
+
+
+def _check_chat_rate_limit(ip: str) -> None:
+    now = time.monotonic()
+    window = settings.chat_rate_limit_window_seconds
+    limit = settings.chat_rate_limit_requests
+    with _chat_requests_lock:
+        if len(_chat_requests) > 10_000:
+            for key in [k for k, v in _chat_requests.items() if not v or now - v[-1] >= window]:
+                del _chat_requests[key]
+        bucket = _chat_requests.setdefault(ip, deque())
+        while bucket and now - bucket[0] >= window:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            retry_after = max(1, int(window - (now - bucket[0])))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many chat requests. Please wait and try again.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        bucket.append(now)
 
 SYSTEM_PROMPT = """You are SiddhaGPT, an educational learning assistant for BSMS students.
 STRICT LANGUAGE RULE: Always reply in the EXACT same language as the student's current message.
@@ -217,7 +251,8 @@ async def _call_gemini_native(
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
+async def create_chat_completion(payload: ChatRequest, request: Request) -> ChatResponse:
+    _check_chat_rate_limit(_client_ip(request))
     chain = _get_agent_chain(payload)
     if not chain:
         raise HTTPException(

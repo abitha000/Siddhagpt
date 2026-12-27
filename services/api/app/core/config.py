@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     model_api_key: str = ""
     model_name: str = ""
     model_timeout_seconds: float = 60.0
+    chat_rate_limit_requests: int = 20
+    chat_rate_limit_window_seconds: int = 60
 
     # 3-Agent Sequential Fallback (Groq -> Cloudflare -> Gemini)
     groq_api_key: str = ""
