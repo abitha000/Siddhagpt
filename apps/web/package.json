@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test app/admin/session.test.mjs"
+    "test": "node --test app/admin/session.test.mjs app/admin/login-lockout.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
