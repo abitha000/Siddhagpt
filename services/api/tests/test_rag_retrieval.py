@@ -46,6 +46,26 @@ def test_retrieval_only_uses_verified_pages_with_eligible_rights(captured_query)
     assert result.sources == [{"title": "Varma Maruthuvam", "page": 21}]
 
 
+def test_english_question_expands_to_tamil_search_terms(monkeypatch):
+    async def fake_fetch_all(query: str, params: tuple = ()):
+        captured["params"] = params
+        return [("Varma Maruthuvam", 21, "காய்ச்சல் இருமல்", 2)]
+
+    captured: dict = {}
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "database_url", "postgresql://test")
+    monkeypatch.setattr(rag, "fetch_all", fake_fetch_all)
+
+    result = asyncio.run(rag.retrieve_hybrid("Siddha treatment for fever and cough"))
+
+    params = captured["params"]
+    assert any("காய்ச்சல்" in p for p in params), params
+    assert any("இருமல்" in p for p in params), params
+    assert result.interpretation is not None
+    assert "காய்ச்சல்" in result.interpretation.search_tokens
+    assert result.sources == [{"title": "Varma Maruthuvam", "page": 21}]
+
+
 def test_grounded_response_from_retrieval_validates(captured_query):
     result = asyncio.run(rag.retrieve_hybrid("வர்மம்"))
 

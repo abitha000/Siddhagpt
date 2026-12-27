@@ -51,6 +51,56 @@ def detect_language(text: str) -> str:
     return "en"
 
 
+# English/Tanglish student terms mapped to Tamil search terms for verified Tamil pages.
+ENGLISH_TAMIL_GLOSSARY: dict[str, list[str]] = {
+    "fever": ["காய்ச்சல்"],
+    "cough": ["இருமல்"],
+    "cold": ["சளி"],
+    "diabetes": ["மதுமேகம்", "நீரிழிவு"],
+    "piles": ["மூலம்"],
+    "jaundice": ["காமாலை"],
+    "asthma": ["ஈளை"],
+    "diarrhea": ["வயிற்றுப்போக்கு"],
+    "headache": ["தலைவலி"],
+    "ulcer": ["புண்"],
+    "cancer": ["புற்றுநோய்"],
+    "poison": ["விஷம்"],
+    "heart": ["இதயம்"],
+    "liver": ["கல்லீரல்"],
+    "kidney": ["சிறுநீரகம்"],
+    "blood": ["இரத்தம்"],
+    "bone": ["எலும்பு"],
+    "nerve": ["நரம்பு"],
+    "eye": ["கண்"],
+    "ear": ["காது"],
+    "pregnancy": ["கர்ப்பம்"],
+    "snake bite": ["பாம்பு கடி"],
+    "scorpion": ["தேள்"],
+    "wound": ["காயம்"],
+    "joint pain": ["மூட்டு வலி"],
+    "joint": ["மூட்டு"],
+    "pain": ["வலி"],
+    "swelling": ["வீக்கம்"],
+    "allergy": ["ஒவ்வாமை"],
+    "skin disease": ["தோல் நோய்"],
+    "varma": ["வர்மம்"],
+    "moolam": ["மூலம்"],
+    "vatham": ["வாதம்"],
+    "pitham": ["பித்தம்"],
+    "kapham": ["கபம்"],
+}
+
+
+def english_to_tamil_terms(question: str) -> list[str]:
+    """Offline fallback: map known English/Tanglish terms to Tamil search terms."""
+    low = question.lower()
+    terms: list[str] = []
+    for phrase, tamil_terms in ENGLISH_TAMIL_GLOSSARY.items():
+        if re.search(rf"\b{re.escape(phrase)}\b", low):
+            terms.extend(tamil_terms)
+    return list(dict.fromkeys(terms))
+
+
 def phonetic_variants(token: str) -> list[str]:
     low = token.lower()
     variants = {low}
@@ -107,6 +157,12 @@ async def interpret_query(question: str) -> QueryInterpretation:
                         confidence = 0.85
         except Exception:
             pass
+
+    if any(re.search("[A-Za-z]", t) for t in base_tokens):
+        glossary_terms = english_to_tamil_terms(question)
+        if glossary_terms:
+            tamil_terms = list(dict.fromkeys(tamil_terms + glossary_terms))
+            confidence = max(confidence, 0.75)
 
     all_tokens = list(dict.fromkeys(tamil_terms + base_tokens + expanded_latin))[:10]
     return QueryInterpretation(
