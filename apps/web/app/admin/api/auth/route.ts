@@ -10,17 +10,17 @@ import {
   clearLoginFailures,
   loginLockRemaining,
   recordLoginFailure,
+  resolveClientIp,
 } from "../../login-lockout";
 
-function clientIp(request: NextRequest): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim() || "unknown";
-  return "unknown";
+function clientIp(request: NextRequest): string | null {
+  const requestIp = (request as NextRequest & { ip?: string }).ip;
+  return resolveClientIp(request.headers, requestIp);
 }
 
 export async function POST(request: NextRequest) {
   const ip = clientIp(request);
-  const locked = loginLockRemaining(ip);
+  const locked = ip ? loginLockRemaining(ip) : 0;
   if (locked > 0) {
     return NextResponse.json(
       { error: "Too many failed attempts. Try again later." },
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
   const expected = process.env.ADMIN_DASHBOARD_PASSWORD;
   if (!expected) return NextResponse.json({ error: "Admin dashboard is not configured." }, { status: 503 });
   if (!passwordMatches(body.password, expected)) {
-    const lockedFor = recordLoginFailure(ip);
+    const lockedFor = ip ? recordLoginFailure(ip) : 0;
     if (lockedFor > 0) {
       return NextResponse.json(
         { error: "Too many failed attempts. Try again later." },
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ error: "Incorrect password." }, { status: 401 });
   }
-  clearLoginFailures(ip);
+  if (ip) clearLoginFailures(ip);
   const token = createSessionToken();
   if (!token) return NextResponse.json({ error: "Admin dashboard is not configured." }, { status: 503 });
   const response = NextResponse.json({ authenticated: true });

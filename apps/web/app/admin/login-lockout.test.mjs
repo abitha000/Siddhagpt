@@ -8,6 +8,7 @@ import {
   loginLockRemaining,
   recordLoginFailure,
   resetLoginLockouts,
+  resolveClientIp,
 } from "./login-lockout.ts";
 
 beforeEach(() => {
@@ -31,6 +32,19 @@ test("lockout ends after the lockout time and other IPs are not affected", () =>
   assert.equal(loginLockRemaining("5.6.7.8", now), 0);
   assert.equal(recordLoginFailure("5.6.7.8", now), 0);
   assert.equal(loginLockRemaining("1.2.3.4", now + LOCKOUT_SECONDS * 1000 + 1), 0);
+});
+
+test("clients without x-forwarded-for do not share the unknown bucket", () => {
+  const headers = new Headers();
+  assert.equal(resolveClientIp(headers, "203.0.113.1"), "203.0.113.1");
+  assert.equal(resolveClientIp(headers, "203.0.113.2"), "203.0.113.2");
+  assert.equal(resolveClientIp(headers), null);
+  assert.equal(resolveClientIp(new Headers({ "x-forwarded-for": " , " }), "203.0.113.3"), "203.0.113.3");
+
+  for (let i = 0; i < MAX_LOGIN_FAILURES; i += 1) recordLoginFailure("203.0.113.1");
+  assert.equal(loginLockRemaining("203.0.113.1"), LOCKOUT_SECONDS);
+  assert.equal(loginLockRemaining("203.0.113.2"), 0);
+  assert.equal(recordLoginFailure("203.0.113.2"), 0);
 });
 
 test("success clears failures and old failures expire", () => {

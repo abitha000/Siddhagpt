@@ -47,3 +47,18 @@ export function clearLoginFailures(ip: string): void {
 export function resetLoginLockouts(): void {
   failures.clear();
 }
+
+/**
+ * Return a stable per-client key for lockout tracking, or null when no client
+ * address is available. A null key means no lockout tracking, so clients without
+ * an address never share one bucket and lock each other out.
+ */
+export function resolveClientIp(headers: Pick<Headers, "get">, requestIp?: string): string | null {
+  const forwarded = headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0].trim();
+    if (first) return first;
+  }
+  if (requestIp && requestIp.trim()) return requestIp.trim();
+  return null;
+}
