@@ -25,9 +25,9 @@ export async function POST(request: NextRequest) {
   const headers: Record<string, string> = {
     "content-type": "application/json",
   };
-  const adminKey = request.headers.get("x-admin-key");
+  const adminKey = request.headers.get("x-admin-api-key");
   if (adminKey) {
-    headers["x-admin-key"] = adminKey;
+    headers["x-admin-api-key"] = adminKey;
   }
 
   try {

@@ -11,10 +11,31 @@
   },
   "rewrites": [
     {
-      "source": "/api/(.*)",
+      "source": "/api/v1/(.*)",
       "destination": {
         "service": "api",
-        "path": "/$1"
+        "path": "/v1/$1"
+      }
+    },
+    {
+      "source": "/v1/(.*)",
+      "destination": {
+        "service": "api",
+        "path": "/v1/$1"
+      }
+    },
+    {
+      "source": "/api/health",
+      "destination": {
+        "service": "api",
+        "path": "/health"
+      }
+    },
+    {
+      "source": "/api/health/(.*)",
+      "destination": {
+        "service": "api",
+        "path": "/health/$1"
       }
     },
     {

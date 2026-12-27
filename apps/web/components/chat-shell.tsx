@@ -115,7 +115,7 @@ export function ChatShell() {
     ta.style.height = `${Math.min(ta.scrollHeight, 150)}px`;
   };
 
-  const sendMessage = async (textOverride?: string) => {
+  const sendMessage = async (textOverride?: string, baseMessages: Message[] = messages) => {
     const text = (textOverride ?? input).trim();
     if (!text || isLoading) return;
 
@@ -125,7 +125,7 @@ export function ChatShell() {
       content: text,
     };
 
-    const nextMessages = [...messages, userMsg];
+    const nextMessages = [...baseMessages, userMsg];
     setMessages(nextMessages);
     if (!textOverride) {
       setInput("");
@@ -189,13 +189,12 @@ export function ChatShell() {
   };
 
   const handleRegenerate = () => {
-    const lastUser = [...messages].reverse().find((m) => m.role === "user");
-    if (!lastUser || isLoading) return;
-    setMessages((prev) => {
-      const idx = prev.findLastIndex((m) => m.role === "user");
-      return idx >= 0 ? prev.slice(0, idx) : prev;
-    });
-    void sendMessage(lastUser.content);
+    const lastUserIndex = messages.findLastIndex((m) => m.role === "user");
+    if (lastUserIndex < 0 || isLoading) return;
+    const lastUser = messages[lastUserIndex];
+    const trimmed = messages.slice(0, lastUserIndex);
+    setMessages(trimmed);
+    void sendMessage(lastUser.content, trimmed);
   };
 
   const startNewChat = () => {
