@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.core.config import settings
 from app.core.rag import retrieve_hybrid
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.chat import ChatRequest, ChatResponse, HistoryMessage
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
@@ -58,6 +58,42 @@ def _build_messages(payload: ChatRequest, rag_context: str = "") -> list[dict[st
         }
     )
     return messages
+
+
+FOLLOW_UP_PATTERN = re.compile(
+    r"\b(it|its|this|that|these|those|they|them|their|he|she|same|also|too)\b"
+    r"|அது|அதன்|அதற்கு|இது|இதன்|இதற்கு|அவை|அவற்றின்|மேலும்",
+    re.IGNORECASE,
+)
+
+
+FOLLOW_UP_START_PATTERN = re.compile(
+    r"^(?:and|so|also|what about|how about|what of)\b", re.IGNORECASE
+)
+
+
+def _is_follow_up(question: str) -> bool:
+    q = question.strip()
+    return bool(FOLLOW_UP_PATTERN.search(q) or FOLLOW_UP_START_PATTERN.search(q))
+
+
+def _build_retrieval_query(question: str, history: list[HistoryMessage]) -> str:
+    """Add recent user questions to a follow-up so retrieval keeps the topic."""
+    if not _is_follow_up(question):
+        return question
+    user_messages = [m.content.strip() for m in history if m.role == "user" and m.content.strip()]
+    if not user_messages:
+        return question
+    context_parts: list[str] = []
+    for text in reversed(user_messages):
+        if text.lower() == question.strip().lower():
+            continue
+        context_parts.insert(0, text[:300])
+        if not _is_follow_up(text) or len(context_parts) >= 2:
+            break
+    if not context_parts:
+        return question
+    return " ".join(context_parts + [question.strip()])
 
 
 def _infer_mode_from_question(question: str) -> str:
@@ -189,7 +225,7 @@ async def create_chat_completion(payload: ChatRequest) -> ChatResponse:
             detail="No AI provider is configured. Add GROQ_API_KEY, CLOUDFLARE_API_KEY, or GEMINI_API_KEY.",
         )
 
-    retrieval = await retrieve_hybrid(payload.question)
+    retrieval = await retrieve_hybrid(_build_retrieval_query(payload.question, payload.history))
     rag_context, sources = retrieval.context, retrieval.sources
     messages = _build_messages(payload, rag_context=rag_context)
     last_error = "All AI providers failed."

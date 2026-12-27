@@ -1,7 +1,7 @@
 import pytest
 
-from app.api.routes.chat import _build_messages, _parse_model_content
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.api.routes.chat import _build_messages, _build_retrieval_query, _parse_model_content
+from app.schemas.chat import ChatRequest, ChatResponse, HistoryMessage
 
 
 def test_chat_prompt_includes_automatic_perspective_and_question():
@@ -29,6 +29,41 @@ def test_model_response_does_not_invent_source_records():
     )
     assert mode == "integrated"
     assert answer == "ஒப்பீட்டு விளக்கம்"
+
+
+def test_follow_up_question_includes_previous_user_question():
+    history = [
+        HistoryMessage(role="user", content="Siddha treatment for fever and cough"),
+        HistoryMessage(role="assistant", content="Answer about fever."),
+    ]
+    query = _build_retrieval_query("what is its dose?", history)
+    assert query == "Siddha treatment for fever and cough what is its dose?"
+
+
+def test_follow_up_question_skips_repeated_current_question_in_history():
+    history = [
+        HistoryMessage(role="user", content="Siddha treatment for fever and cough"),
+        HistoryMessage(role="assistant", content="Answer about fever."),
+        HistoryMessage(role="user", content="what is its dose?"),
+    ]
+    query = _build_retrieval_query("what is its dose?", history)
+    assert query == "Siddha treatment for fever and cough what is its dose?"
+
+
+def test_standalone_question_is_not_rewritten():
+    history = [HistoryMessage(role="user", content="Siddha treatment for fever and cough")]
+    question = "Explain varma naadi points in detail"
+    assert _build_retrieval_query(question, history) == question
+    assert _build_retrieval_query("what is its dose?", []) == "what is its dose?"
+
+
+def test_short_standalone_question_is_not_rewritten():
+    history = [HistoryMessage(role="user", content="Siddha treatment for fever and cough")]
+    assert _build_retrieval_query("Varma naadi", history) == "Varma naadi"
+    assert _build_retrieval_query("குண்ம நோய்", history) == "குண்ம நோய்"
+    assert _build_retrieval_query("what about dose?", history) == (
+        "Siddha treatment for fever and cough what about dose?"
+    )
 
 
 def test_grounded_chat_response_accepts_integer_page():

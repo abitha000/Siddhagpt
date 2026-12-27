@@ -2,10 +2,11 @@ import asyncio
 
 import pytest
 
+from app.api.routes.chat import _build_retrieval_query
 from app.core import rag
 from app.core.config import settings
 from app.core.tanglish import QueryInterpretation
-from app.schemas.chat import ChatResponse
+from app.schemas.chat import ChatResponse, HistoryMessage
 
 
 @pytest.fixture
@@ -63,6 +64,31 @@ def test_english_question_expands_to_tamil_search_terms(monkeypatch):
     assert any("இருமல்" in p for p in params), params
     assert result.interpretation is not None
     assert "காய்ச்சல்" in result.interpretation.search_tokens
+    assert result.sources == [{"title": "Varma Maruthuvam", "page": 21}]
+
+
+def test_follow_up_question_retrieves_pages_from_previous_topic(monkeypatch):
+    captured: dict = {}
+
+    async def fake_fetch_all(query: str, params: tuple = ()):
+        captured["query"] = query
+        captured["params"] = params
+        return [("Varma Maruthuvam", 21, "காய்ச்சல் இருமல் மருந்து அளவு", 2)]
+
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "database_url", "postgresql://test")
+    monkeypatch.setattr(rag, "fetch_all", fake_fetch_all)
+
+    history = [
+        HistoryMessage(role="user", content="Siddha treatment for fever and cough"),
+        HistoryMessage(role="assistant", content="Answer about fever and cough."),
+    ]
+    query = _build_retrieval_query("what is its dose?", history)
+    result = asyncio.run(rag.retrieve_hybrid(query))
+
+    assert "kp.review_status = 'verified'" in captured["query"]
+    assert any("காய்ச்சல்" in p for p in captured["params"])
+    assert any("இருமல்" in p for p in captured["params"])
     assert result.sources == [{"title": "Varma Maruthuvam", "page": 21}]
 
 
