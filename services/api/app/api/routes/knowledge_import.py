@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import io
 import logging
+import time
 from pathlib import PurePosixPath
 from uuid import UUID
 
@@ -12,8 +13,10 @@ from pypdf import PdfReader
 from psycopg.types.json import Jsonb
 
 from app.core.admin_auth import require_admin
+from app.core.config import settings
+from app.core.ocr import is_ocr_configured, ocr_model, ocr_page_with_gemini
 from app.core.storage import download_object_bytes, list_pdf_objects
-from app.db import fetch_one
+from app.db import fetch_all, fetch_one
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/knowledge", tags=["knowledge-import"], dependencies=[Depends(require_admin)])
@@ -96,7 +99,8 @@ async def start_b2_import(payload: B2ImportRequest) -> dict:
             VALUES (%s, 'textbook', 'ta', %s, %s, %s, %s, %s, %s)
             ON CONFLICT (original_sha256) WHERE original_sha256 IS NOT NULL
             DO UPDATE SET title = EXCLUDED.title, original_filename = EXCLUDED.original_filename,
-                storage_key = EXCLUDED.storage_key, updated_at = now()
+                storage_key = EXCLUDED.storage_key, rights_status = EXCLUDED.rights_status,
+                updated_at = now()
             RETURNING id
             """,
             (title, payload.author, payload.rights_status, filename, digest, payload.object_key,
@@ -155,8 +159,8 @@ async def get_import_job(job_id: UUID) -> dict:
     cursor = row[5] or {}
     counts = await fetch_one(
         """
-        SELECT COUNT(*) FILTER (WHERE extracted_text IS NOT NULL),
-               COUNT(*) FILTER (WHERE extracted_text IS NULL)
+        SELECT COUNT(*) FILTER (WHERE COALESCE(final_text, extracted_text, ocr_text, '') <> ''),
+               COUNT(*) FILTER (WHERE COALESCE(final_text, extracted_text, ocr_text, '') = '')
         FROM knowledge_pages WHERE source_version_id = %s
         """,
         (str(row[6]),),
@@ -164,7 +168,7 @@ async def get_import_job(job_id: UUID) -> dict:
     return {"job_id": str(row[0]), "status": row[1], "pages_done": row[2], "pages_total": row[3],
             "error": row[4] or row[8], "title": cursor.get("title", "PDF import"),
             "source_version_id": str(row[6]), "pages_with_selectable_text": counts[0] if counts else 0,
-            "pages_requiring_ocr": counts[1] if counts else 0}
+            "pages_requiring_ocr": counts[1] if counts else 0, "ocr_configured": is_ocr_configured()}
 
 
 @router.post("/import-jobs/{job_id}/process")
@@ -194,28 +198,71 @@ async def process_import_job(job_id: UUID) -> dict:
 
         start = int(done)
         stop = min(start + PAGE_BATCH_SIZE, int(total))
+        # Skip pages that already have text (from a PDF text layer or earlier OCR).
+        # This keeps re-imports and retried jobs cheap and safe.
+        existing_rows = await fetch_all(
+            """
+            SELECT page_number FROM knowledge_pages
+            WHERE source_version_id = %s AND page_number BETWEEN %s AND %s
+              AND COALESCE(final_text, extracted_text, ocr_text, '') <> ''
+            """,
+            (str(version_id), start + 1, stop),
+        )
+        pages_with_text = {int(row[0]) for row in existing_rows}
+        ocr_available = is_ocr_configured()
+        batch_started = time.monotonic()
+        new_done = start
+        ocr_pages_processed = 0
         for index in range(start, stop):
+            page_number = index + 1
+            if page_number in pages_with_text:
+                new_done = page_number
+                continue
             page_text = (await asyncio.to_thread(lambda i=index: (reader.pages[i].extract_text() or "").strip()))
-            review_status = "needs_review" if page_text else "pending"
+            ocr_text: str | None = None
+            if not page_text and ocr_available:
+                # OCR calls are slow. Stop this batch early so the request stays short
+                # and the dashboard can call us again to continue from here.
+                if ocr_pages_processed >= 1 and (time.monotonic() - batch_started) >= settings.ocr_batch_seconds:
+                    break
+                ocr_text = (await ocr_page_with_gemini(pdf_bytes, index)) or None
+                ocr_pages_processed += 1
+            if page_text:
+                extraction_method = "pypdf-text"
+                review_status = "needs_review"
+                metadata = {"text_extracted": True, "requires_ocr": False}
+            elif ocr_text:
+                extraction_method = "gemini-vision-ocr"
+                review_status = "needs_review"
+                metadata = {"text_extracted": True, "requires_ocr": True, "ocr_completed": True,
+                            "ocr_engine": "gemini-vision", "ocr_model": ocr_model()}
+            else:
+                extraction_method = "gemini-vision-ocr" if ocr_available else "none"
+                review_status = "pending"
+                metadata = {"text_extracted": False, "requires_ocr": True, "ocr_completed": False,
+                            "ocr_configured": ocr_available}
             await fetch_one(
                 """
                 INSERT INTO knowledge_pages (
-                    source_version_id, page_number, extracted_text, extraction_method, review_status, page_metadata
+                    source_version_id, page_number, extracted_text, ocr_text,
+                    extraction_method, review_status, page_metadata
                 )
-                VALUES (%s, %s, %s, 'pypdf-text', %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (source_version_id, page_number)
-                DO UPDATE SET extracted_text = EXCLUDED.extracted_text,
+                DO UPDATE SET extracted_text = COALESCE(EXCLUDED.extracted_text, knowledge_pages.extracted_text),
+                    ocr_text = COALESCE(EXCLUDED.ocr_text, knowledge_pages.ocr_text),
                     extraction_method = EXCLUDED.extraction_method,
+                    page_metadata = knowledge_pages.page_metadata || EXCLUDED.page_metadata,
                     review_status = CASE WHEN knowledge_pages.review_status = 'verified'
                         THEN knowledge_pages.review_status ELSE EXCLUDED.review_status END,
                     updated_at = now()
                 RETURNING id
                 """,
-                (str(version_id), index + 1, page_text or None, review_status,
-                 Jsonb({"text_extracted": bool(page_text), "requires_ocr": not bool(page_text)})),
+                (str(version_id), page_number, page_text or None, ocr_text, extraction_method,
+                 review_status, Jsonb(metadata)),
             )
+            new_done = page_number
 
-        new_done = stop
         finished = new_done >= int(total)
         await fetch_one(
             """
@@ -232,6 +279,7 @@ async def process_import_job(job_id: UUID) -> dict:
             )
         return {"job_id": str(job_id), "status": "completed" if finished else "running",
                 "pages_done": new_done, "pages_total": total, "batch_size": new_done - start,
+                "ocr_pages_processed": ocr_pages_processed, "ocr_configured": ocr_available,
                 "title": cursor.get("title", "PDF import")}
     except Exception as exc:
         logger.exception("Knowledge import batch failed for job %s", job_id)

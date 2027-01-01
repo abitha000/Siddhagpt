@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-latest"
 
+    # Automatic OCR for scanned PDF pages (uses GEMINI_API_KEY when set)
+    ocr_gemini_model: str = ""
+    ocr_render_scale: float = 2.0
+    ocr_timeout_seconds: float = 45.0
+    # Stop an OCR batch and return to the dashboard after this many seconds.
+    ocr_batch_seconds: float = 35.0
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
